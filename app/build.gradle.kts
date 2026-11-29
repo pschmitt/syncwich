@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.sentry) apply false
 }
 
 ksp {
@@ -44,6 +45,11 @@ android {
         buildConfigField("String", "GIT_REVISION", "\"$gitRevision\"")
         val buildDate = System.getenv("BUILD_DATE") ?: "unknown"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+        buildConfigField(
+            "String",
+            "SENTRY_DSN",
+            "\"https://c34865848b32871e78032cd805308359@o4510765664501760.ingest.de.sentry.io/4512515430154320\"",
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -165,6 +171,7 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     implementation(libs.timber)
+    implementation(libs.sentry.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -175,4 +182,24 @@ dependencies {
     androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.fastlane.screengrab)
+}
+
+// Upload R8 mappings when CI provides SENTRY_AUTH_TOKEN, keeping release stack traces readable.
+// The plugin's SDK setup, instrumentation, source context, dependency reports, and telemetry stay
+// disabled; Syncwich configures the SDK itself so its privacy scrubber runs before upload.
+apply(plugin = "io.sentry.android.gradle")
+
+extensions.configure<io.sentry.android.gradle.extensions.SentryPluginExtension> {
+    org.set("brknlol")
+    projectName.set("syncwich-android")
+    includeProguardMapping.set(true)
+    autoUploadProguardMapping.set(!System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank())
+    uploadNativeSymbols.set(false)
+    includeNativeSources.set(false)
+    includeSourceContext.set(false)
+    includeDependenciesReport.set(false)
+    telemetry.set(false)
+    ignoredBuildTypes.set(setOf("debug"))
+    tracingInstrumentation { enabled.set(false) }
+    autoInstallation { enabled.set(false) }
 }

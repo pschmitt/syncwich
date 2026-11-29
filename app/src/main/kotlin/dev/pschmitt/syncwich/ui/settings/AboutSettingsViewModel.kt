@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.pschmitt.syncwich.data.crash.CrashReportingController
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import javax.inject.Inject
 import kotlinx.coroutines.channels.BufferOverflow
@@ -17,7 +18,10 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class AboutSettingsViewModel
 @Inject
-constructor(private val settingsRepository: SettingsRepository) : ViewModel() {
+constructor(
+    private val settingsRepository: SettingsRepository,
+    private val crashReportingController: CrashReportingController,
+) : ViewModel() {
 
     private val developerMode: StateFlow<Boolean> =
         settingsRepository.developerMode.stateIn(
@@ -32,6 +36,17 @@ constructor(private val settingsRepository: SettingsRepository) : ViewModel() {
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
     val developerModeToast = _developerModeToast.asSharedFlow()
+
+    val crashReportingEnabled: StateFlow<Boolean> =
+        settingsRepository.crashReportingEnabled.stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            true,
+        )
+
+    fun setCrashReportingEnabled(enabled: Boolean) {
+        crashReportingController.setEnabled(enabled)
+    }
 
     private val tapState = DeveloperModeTapState()
     private var developerModeUnlocked = false

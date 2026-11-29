@@ -10,6 +10,7 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dagger.hilt.android.HiltAndroidApp
 import dev.pschmitt.syncwich.data.backup.BackupScheduler
+import dev.pschmitt.syncwich.data.crash.CrashReportingController
 import dev.pschmitt.syncwich.data.crash.StartupCrashReporter
 import dev.pschmitt.syncwich.sync.SyncNotifier
 import dev.pschmitt.syncwich.sync.SyncScheduler
@@ -25,6 +26,7 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var syncNotifier: SyncNotifier
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var backupScheduler: BackupScheduler
+    @Inject lateinit var crashReportingController: CrashReportingController
     // Recipe images are cached via Coil (AGENTS.md), but a self-hosted Mealie instance can lock
     // media behind auth same as the API - reusing the app's own authenticated/dynamic-base-URL
     // OkHttpClient (see NetworkModule) instead of Coil's default client covers that case for free.
@@ -57,6 +59,7 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
         }
+        crashReportingController.initialize()
         syncNotifier.start()
         // Periodic work is independent of the process-start preference. The startup pass is
         // gated so disabling "Sync on app start" does not generate a surprise network request.

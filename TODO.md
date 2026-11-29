@@ -2408,3 +2408,13 @@ cannot be recovered; see the session's user-facing summary for exact impact and 
 
 Status: **done**, 2026-10-31. `ktfmt --dry-run --set-exit-if-changed` clean over all tracked
 Kotlin; `:app:compileDebugKotlin :app:testDebugUnitTest` green on rofl-13 without the plugin.
+## SW-148: Privacy-scrubbed crash reporting
+
+- [x] Add Sentry Android SDK and Syncwich Android project
+- [x] Start reporting only when enabled; add an About settings switch to disable it
+- [x] Strip user, request, breadcrumb, message, exception text, and context data from events
+- [x] Configure release-only R8 mapping upload when CI provides the Sentry auth token
+- [x] Update README and privacy policy
+- [ ] Verify release build, CI, and patch release
+
+Status: **in progress**, 2026-11-29.

@@ -260,6 +260,9 @@ fun SettingsCategoryScreen(
                 onBuildTap = aboutViewModel::onBuildRowTap,
                 onShowLibraries = onShowLibraries,
                 developerModeToast = aboutViewModel.developerModeToast,
+                crashReportingEnabled =
+                    aboutViewModel.crashReportingEnabled.collectAsStateWithLifecycle().value,
+                onCrashReportingEnabledChange = aboutViewModel::setCrashReportingEnabled,
             )
         }
     }

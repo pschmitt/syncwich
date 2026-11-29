@@ -15,6 +15,9 @@ Syncwich is an independent Mealie client. It is still under active development; 
 
 ## Features
 
+- Optional crash diagnostics, controlled from Settings → About and scrubbed to exclude account,
+  server, and recipe data
+
 - Home dashboard with sync status, favorites, recently viewed, and recent recipes
 - Browse and search recipes, with category and tag filters in a bottom sheet
 - Create, edit, import, and delete recipes, cookbooks, meal-plan entries, and shopping items

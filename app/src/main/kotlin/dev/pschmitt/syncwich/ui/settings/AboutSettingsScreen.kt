@@ -33,6 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -71,6 +72,8 @@ fun AboutSettingsScreen(
     onBuildTap: () -> Unit = {},
     onShowLibraries: () -> Unit = {},
     developerModeToast: Flow<String> = emptyFlow(),
+    crashReportingEnabled: Boolean = true,
+    onCrashReportingEnabledChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var progressToast by remember { mutableStateOf<Toast?>(null) }
@@ -143,6 +146,27 @@ fun AboutSettingsScreen(
                         icon = Icons.Filled.Apps,
                         title = "Build type",
                         subtitle = aboutBuildTypeLabel(BuildConfig.DEBUG),
+                    )
+                }
+            }
+            item {
+                SettingsGroupCard(title = "Privacy", icon = Icons.Filled.Info) {
+                    SettingsListItem(
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingContent = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        headlineContent = { Text("Send crash reports") },
+                        supportingContent = {
+                            Text(
+                                "Share crash diagnostics with the Syncwich developers. Recipe data, server URLs, and tokens are removed."
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = crashReportingEnabled,
+                                onCheckedChange = onCrashReportingEnabledChange,
+                                modifier = Modifier.testTag("crash-reporting-switch"),
+                            )
+                        },
                     )
                 }
             }

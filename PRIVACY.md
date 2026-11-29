@@ -1,6 +1,6 @@
 # Syncwich Privacy Policy
 
-**Effective date:** 2026-08-14
+**Effective date:** 2026-11-29
 
 Syncwich is an offline-first Android client for a self-hosted [Mealie](https://mealie.io)
 instance. This privacy policy describes the information handled by the Syncwich app
@@ -8,13 +8,16 @@ instance. This privacy policy describes the information handled by the Syncwich 
 
 ## Information we collect
 
-Syncwich does not collect, transmit, sell, or share personal information to us or any third
-party. It has no analytics, advertising, tracking, or crash-reporting service of its own.
+Syncwich has no analytics, advertising, or tracking. The app sends crash diagnostics to the
+Syncwich developers' Sentry project. You can turn this off at any time in **Settings → About →
+Send crash reports**. When enabled, reports may include the app version, exception type, and stack
+trace. User identity, request data, screenshots, view hierarchies, breadcrumbs, recipe content,
+configured server URLs, authentication tokens, and device details are not sent.
 
-The only server Syncwich talks to is the Mealie server URL you configure yourself. Your Mealie
-server's base URL and the API token you provide are stored locally on your device, encrypted at
-rest. Syncwich does not retain your Mealie account password; a one-time password login is used
-only to mint a long-lived API token. Recipes, meal plans,
+For app features, the only server Syncwich talks to is the Mealie server URL you configure
+yourself. Your Mealie server's base URL and the API token you provide are stored locally on your
+device, encrypted at rest. Syncwich does not retain your Mealie account password; a one-time
+password login is used only to mint a long-lived API token. Recipes, meal plans,
 shopping lists, and cookbooks fetched from your Mealie server are cached locally on your device
 so the app works offline; that data never leaves your device except in requests to your own
 configured server.

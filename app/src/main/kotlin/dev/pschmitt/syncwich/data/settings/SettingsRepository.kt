@@ -73,6 +73,15 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val _credentials = MutableStateFlow(loadCredentials())
     val credentials: StateFlow<MealieCredentials> = _credentials.asStateFlow()
 
+    private val _crashReportingEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_CRASH_REPORTING_ENABLED, true))
+    val crashReportingEnabled: StateFlow<Boolean> = _crashReportingEnabled.asStateFlow()
+
+    fun setCrashReportingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CRASH_REPORTING_ENABLED, enabled).apply()
+        _crashReportingEnabled.value = enabled
+    }
+
     /** True once both a server URL and API token are stored. */
     val isConfigured: Boolean
         get() = _credentials.value.isValid
@@ -458,5 +467,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val KEY_LAST_BACKUP_ERROR = stringPreferencesKey("last_backup_error")
         val KEY_BACKUP_INCLUDE_CACHE = booleanPreferencesKey("backup_include_cache")
         const val KEY_BACKUP_PASSWORD = "scheduled_backup_password"
+        const val KEY_CRASH_REPORTING_ENABLED = "crash_reporting_enabled"
     }
 }
