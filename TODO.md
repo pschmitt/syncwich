@@ -2417,6 +2417,6 @@ Kotlin; `:app:compileDebugKotlin :app:testDebugUnitTest` green on rofl-13 withou
 - [x] Disable SDK auto-init and native crash capture; gate sends on the user preference
 - [x] Remove thread names and local variables from exception and thread frames
 - [x] Update README and privacy policy
-- [ ] Verify release build, CI, and patch release
+- [x] Verify release build, CI, and patch release (v1.0.12; Sentry enabled/disabled E2E passed)
 
-Status: **in progress**, 2026-11-29; reviewer follow-up is in progress.
+Status: **done**, 2026-11-29.
