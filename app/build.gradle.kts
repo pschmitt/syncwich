@@ -191,7 +191,7 @@ apply(plugin = "io.sentry.android.gradle")
 
 extensions.configure<io.sentry.android.gradle.extensions.SentryPluginExtension> {
     org.set("brknlol")
-    projectName.set("syncwich-android")
+    projectName.set("syncwich")
     includeProguardMapping.set(true)
     autoUploadProguardMapping.set(!System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank())
     uploadNativeSymbols.set(false)

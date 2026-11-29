@@ -24,6 +24,8 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="34">
 
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
+
         <!-- usesCleartextTraffic=true: self-hosted Mealie instances are frequently plain HTTP on
              a local network (this app's whole audience is homelab/self-hosted Mealie users). -->
 

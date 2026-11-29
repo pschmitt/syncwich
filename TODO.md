@@ -2414,7 +2414,9 @@ Kotlin; `:app:compileDebugKotlin :app:testDebugUnitTest` green on rofl-13 withou
 - [x] Start reporting only when enabled; add an About settings switch to disable it
 - [x] Strip user, request, breadcrumb, message, exception text, and context data from events
 - [x] Configure release-only R8 mapping upload when CI provides the Sentry auth token
+- [x] Disable SDK auto-init and native crash capture; gate sends on the user preference
+- [x] Remove thread names and local variables from exception and thread frames
 - [x] Update README and privacy policy
 - [ ] Verify release build, CI, and patch release
 
-Status: **in progress**, 2026-11-29.
+Status: **in progress**, 2026-11-29; reviewer follow-up is in progress.

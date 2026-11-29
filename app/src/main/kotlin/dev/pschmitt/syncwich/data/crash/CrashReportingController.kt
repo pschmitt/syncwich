@@ -8,6 +8,7 @@ import io.sentry.Breadcrumb
 import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.android.core.SentryAndroid
+import io.sentry.transport.ITransportGate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,7 +30,11 @@ constructor(
     @Synchronized
     fun setEnabled(enabled: Boolean) {
         settings.setCrashReportingEnabled(enabled)
-        if (enabled) start() else Sentry.close()
+        if (enabled) {
+            start()
+        } else {
+            Sentry.close()
+        }
     }
 
     @Synchronized
@@ -38,9 +43,10 @@ constructor(
         SentryAndroid.init(context) { options ->
             options.dsn = BuildConfig.SENTRY_DSN
             options.environment = if (BuildConfig.DEBUG) "debug" else "production"
-            options.release = "syncwich-android@${BuildConfig.VERSION_NAME}"
+            options.release = "syncwich@${BuildConfig.VERSION_NAME}"
             options.dist = BuildConfig.VERSION_CODE.toString()
             options.isSendDefaultPii = false
+            options.isEnableNdk = false
             options.isEnableAutoSessionTracking = false
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false
@@ -52,8 +58,17 @@ constructor(
             options.isEnableAppLifecycleBreadcrumbs = false
             options.maxBreadcrumbs = 0
             options.tracesSampleRate = null
+            options.shutdownTimeoutMillis = 0
+            val existingTransportGate = options.transportGate
+            options.setTransportGate(
+                ITransportGate {
+                    settings.crashReportingEnabled.value && existingTransportGate.isConnected
+                }
+            )
             options.setBeforeBreadcrumb { _: Breadcrumb, _ -> null }
-            options.setBeforeSend { event, _ -> SentryEventScrubber.scrub(event) }
+            options.setBeforeSend { event, _ ->
+                if (settings.crashReportingEnabled.value) SentryEventScrubber.scrub(event) else null
+            }
         }
     }
 }
@@ -69,7 +84,25 @@ internal object SentryEventScrubber {
         event.setExtras(emptyMap())
         event.contexts.clear()
         event.tags?.clear()
-        event.exceptions?.forEach { exception -> exception.value = null }
+        event.exceptions?.forEach { exception ->
+            exception.value = null
+            exception.stacktrace?.scrubSensitiveFrameData()
+        }
+        event.threads?.forEach { thread ->
+            thread.name = null
+            thread.heldLocks = null
+            thread.stacktrace?.scrubSensitiveFrameData()
+        }
         return event
+    }
+
+    private fun io.sentry.protocol.SentryStackTrace.scrubSensitiveFrameData() {
+        frames?.forEach { frame ->
+            frame.vars = null
+            frame.contextLine = null
+            frame.preContext = null
+            frame.postContext = null
+            frame.unknown = null
+        }
     }
 }
