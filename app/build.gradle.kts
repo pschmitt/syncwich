@@ -12,15 +12,6 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
-val configuredVersionCode =
-    providers
-        .gradleProperty("versionCode")
-        .orElse("1")
-        .map { value ->
-            value.toIntOrNull()?.takeIf { it > 0 }
-                ?: error("versionCode must be a positive integer")
-        }
-        .get()
 val gitRevision = System.getenv("GIT_REVISION") ?: "unknown"
 val inferredVersionName =
     Regex("""^v?(\d+\.\d+\.\d+)(?:[-+].*)?$""").matchEntire(gitRevision)?.groupValues?.get(1)
@@ -29,6 +20,26 @@ val configuredVersionName =
         ->
         require(name.isNotBlank()) { "versionName must not be blank" }
     }
+val inferredVersionCode =
+    Regex("""^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
+        .matchEntire(configuredVersionName)
+        ?.destructured
+        ?.let { (major, minor, patch) ->
+            val code = major.toLong() * 1_000_000 + minor.toLong() * 1_000 + patch.toLong()
+            require(code in 1L..2_100_000_000L) {
+                "versionName exceeds Android's versionCode range"
+            }
+            code.toString()
+        }
+val configuredVersionCode =
+    providers
+        .gradleProperty("versionCode")
+        .orElse(inferredVersionCode ?: "1")
+        .map { value ->
+            value.toIntOrNull()?.takeIf { it > 0 }
+                ?: error("versionCode must be a positive integer")
+        }
+        .get()
 
 android {
     namespace = "dev.pschmitt.syncwich"
