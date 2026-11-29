@@ -13,6 +13,8 @@ Syncwich developers' Sentry project. You can turn this off at any time in **Sett
 Send crash reports**. When enabled, reports may include the app version, exception type, and stack
 trace. User identity, request data, screenshots, view hierarchies, breadcrumbs, recipe content,
 configured server URLs, authentication tokens, and device details are not sent.
+Sentry may infer a coarse location from the network address used to submit a report; that location
+may be retained even though the project is configured not to store the raw IP address.
 
 For app features, the only server Syncwich talks to is the Mealie server URL you configure
 yourself. Your Mealie server's base URL and the API token you provide are stored locally on your
