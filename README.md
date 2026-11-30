@@ -1,5 +1,7 @@
 # Syncwich
 
+[![circus](https://build.brkn.lol/badge/syncwich.svg)](https://build.brkn.lol/badge/syncwich)
+
 <p align="center">
   <img src="docs/branding/syncwich-icon-round.svg" alt="Syncwich icon" width="160" height="160">
 </p>
