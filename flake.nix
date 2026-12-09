@@ -40,7 +40,7 @@
         inherit pkgs android-nixpkgs system;
         appName = "Syncwich";
         buildToolsVersion = "37.0.0";
-        platformVersion = "37-0";
+        platformVersion = "37-1";
         gitHooksLib = git-hooks.lib;
         # No local AVD-based screenshot capture here (only CI-driven, see screenshots.yaml) - so
         # no `screenshots` devShell.
