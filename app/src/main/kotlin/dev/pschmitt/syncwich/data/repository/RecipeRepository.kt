@@ -322,17 +322,15 @@ constructor(
                 }
                 runCatching {
                         val body = recipesApi.getRecipeDetailRaw(slug).string()
-                        val cachedId = recipeId.ifBlank {
-                            json.decodeFromString<RecipeDetailDto>(body).id
-                        }
-                        recipeDao.upsertDetail(
-                            RecipeDetailEntity(
-                                id = cachedId,
-                                slug = slug,
-                                detailJson = body,
-                                fetchedAt = System.currentTimeMillis(),
+                        val detail =
+                            json.recipeDetailCacheEntry(
+                                recipeId,
+                                slug,
+                                body,
+                                System.currentTimeMillis(),
                             )
-                        )
+                        recipeDao.upsertDetail(detail)
+                        val cachedId = detail.id
                         lastDetailRefreshAt[cachedId] = System.currentTimeMillis()
                         Timber.d("Recipe-detail refresh cached $cachedId")
                     }
@@ -491,3 +489,23 @@ private fun readLocalMedia(uri: Uri, contentResolver: ContentResolver): LocalMed
 private fun OrganizerDto.toTagEntity() = TagEntity(id = id, name = name, slug = slug)
 
 private fun OrganizerDto.toToolEntity() = ToolEntity(id = id, name = name, slug = slug)
+
+/**
+ * Remembers which version of the recipe [body] is, so that the next sync recognizes the detail as
+ * current instead of downloading every opened recipe a second time.
+ */
+internal fun Json.recipeDetailCacheEntry(
+    recipeId: String,
+    slug: String,
+    body: String,
+    fetchedAt: Long,
+): RecipeDetailEntity {
+    val decoded = runCatching { decodeFromString<RecipeDetailDto>(body) }
+    return RecipeDetailEntity(
+        id = recipeId.ifBlank { decoded.getOrThrow().id },
+        slug = slug,
+        detailJson = body,
+        fetchedAt = fetchedAt,
+        sourceUpdatedAt = decoded.getOrNull()?.dateUpdated,
+    )
+}
