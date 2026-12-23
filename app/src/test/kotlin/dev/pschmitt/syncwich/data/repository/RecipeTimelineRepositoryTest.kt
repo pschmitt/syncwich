@@ -83,6 +83,40 @@ class RecipeTimelineRepositoryTest {
         assertFalse(dao.getForRecipe("recipe-1").single().pending)
     }
 
+    @Test
+    fun `a refused event stays in the history without blocking the ones behind it`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsertAll(listOf(pendingEvent("deleted"), pendingEvent("toast")))
+        val api = FakeTimelineApi(onCreate = { if (it.recipeId == "deleted") throw httpError(404) })
+        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao)
+
+        assertTrue(repository.syncPendingEvents().isSuccess)
+
+        assertTrue(dao.getPending().isEmpty())
+        assertEquals(1, dao.getForRecipe("deleted").size)
+        assertEquals("server-1", dao.getForRecipe("toast").single().localId)
+    }
+
+    @Test
+    fun `a server error keeps its event queued but still sends the others`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsertAll(listOf(pendingEvent("broken"), pendingEvent("toast")))
+        val api = FakeTimelineApi(onCreate = { if (it.recipeId == "broken") throw httpError(500) })
+        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao)
+
+        assertTrue(repository.syncPendingEvents().isFailure)
+
+        assertEquals(listOf("broken"), dao.getPending().map { it.recipeId })
+    }
+
+    private fun pendingEvent(recipeId: String) =
+        RecipeTimelineEventEntity(
+            localId = "local-$recipeId",
+            recipeId = recipeId,
+            subject = "You made this",
+            pending = true,
+        )
+
     private class FakeRecipeTimelineEventDao(seed: RecipeTimelineEventEntity? = null) :
         RecipeTimelineEventDao {
         private val state = MutableStateFlow(seed?.let { mapOf(it.localId to it) } ?: emptyMap())
@@ -111,7 +145,10 @@ class RecipeTimelineRepositoryTest {
         }
     }
 
-    private class FakeTimelineApi(private val failure: Throwable? = null) : TimelineApi {
+    private class FakeTimelineApi(
+        private val failure: Throwable? = null,
+        private val onCreate: (RecipeTimelineEventInDto) -> Unit = {},
+    ) : TimelineApi {
         var createEventCalls = 0
 
         override suspend fun getEvents(
@@ -134,6 +171,7 @@ class RecipeTimelineRepositoryTest {
             request: RecipeTimelineEventInDto
         ): RecipeTimelineEventDto {
             failure?.let { throw it }
+            onCreate(request)
             createEventCalls++
             return RecipeTimelineEventDto(
                 id = "server-1",

@@ -72,6 +72,56 @@ class RecipeActionRepositoryTest {
         assertTrue(action.ratingPending)
     }
 
+    @Test
+    fun `a refused favorite does not block the ones behind it or fail later syncs`() = runTest {
+        val dao = FakeRecipeActionDao()
+        dao.upsertAll(listOf(pendingFavorite("deleted"), pendingFavorite("toast")))
+        val usersApi =
+            FakeUsersApi(onAddFavorite = { slug -> if (slug == "deleted") throw httpError(404) })
+        val repository = RecipeActionRepository(usersApi, dao)
+
+        assertTrue(repository.syncPendingActions().isSuccess)
+
+        assertFalse(dao.get("toast")!!.favoritePending)
+        assertTrue(dao.getPending().isEmpty())
+    }
+
+    @Test
+    fun `a server error keeps its choice queued but still sends the others`() = runTest {
+        val dao = FakeRecipeActionDao()
+        dao.upsertAll(listOf(pendingFavorite("broken"), pendingFavorite("toast")))
+        val usersApi =
+            FakeUsersApi(onAddFavorite = { slug -> if (slug == "broken") throw httpError(500) })
+        val repository = RecipeActionRepository(usersApi, dao)
+
+        assertTrue(repository.syncPendingActions().isFailure)
+
+        assertEquals(listOf("broken"), dao.getPending().map { it.recipeId })
+    }
+
+    @Test
+    fun `a choice changed while the previous one is sent stays pending`() = runTest {
+        val dao = FakeRecipeActionDao(seed = pendingFavorite("toast"))
+        val usersApi =
+            FakeUsersApi(
+                onAddFavorite = { dao.upsert(dao.get("toast")!!.copy(isFavorite = false)) }
+            )
+        val repository = RecipeActionRepository(usersApi, dao)
+
+        assertTrue(repository.syncPendingActions().isSuccess)
+
+        assertFalse(dao.get("toast")!!.isFavorite)
+        assertTrue(dao.get("toast")!!.favoritePending)
+    }
+
+    private fun pendingFavorite(id: String) =
+        RecipeActionEntity(
+            recipeId = id,
+            recipeSlug = id,
+            isFavorite = true,
+            favoritePending = true,
+        )
+
     @Test(expected = IllegalArgumentException::class)
     fun `rating outside the five star range is rejected before network`() = runTest {
         RecipeActionRepository(FakeUsersApi(), FakeRecipeActionDao())
@@ -104,12 +154,25 @@ class RecipeActionRepositoryTest {
             actions.forEach { upsert(it) }
         }
 
+        override suspend fun clearFavoritePending(recipeId: String, sentFavorite: Boolean) {
+            val action = get(recipeId) ?: return
+            if (action.isFavorite == sentFavorite) upsert(action.copy(favoritePending = false))
+        }
+
+        override suspend fun clearRatingPending(recipeId: String, sentRating: Int?) {
+            val action = get(recipeId) ?: return
+            if (action.rating == sentRating) upsert(action.copy(ratingPending = false))
+        }
+
         override suspend fun delete(recipeId: String) {
             state.value = state.value - recipeId
         }
     }
 
-    private class FakeUsersApi(private val failure: Throwable? = null) : UsersApi {
+    private class FakeUsersApi(
+        private val failure: Throwable? = null,
+        private val onAddFavorite: suspend (String) -> Unit = {},
+    ) : UsersApi {
         var addFavoriteCalls = 0
 
         override suspend fun getSelf(): UserDto {
@@ -125,6 +188,7 @@ class RecipeActionRepositoryTest {
 
         override suspend fun addFavorite(userId: String, recipeSlug: String): ResponseBody {
             failure?.let { throw it }
+            onAddFavorite(recipeSlug)
             addFavoriteCalls++
             return "".toResponseBody()
         }

@@ -90,21 +90,26 @@ constructor(
                 .onFailure { Timber.w(it, "Timeline refresh failed; keeping cached events") }
         }
 
-    /** Retries durable offline "I made this" taps that haven't reached the server yet. */
+    /**
+     * Retries durable offline "I made this" taps that haven't reached the server yet, each on its
+     * own. An event the server refuses (its recipe was deleted) stays in the local history but
+     * leaves the queue, so it cannot block the others or fail every later sync.
+     */
     suspend fun syncPendingEvents(): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                    recipeTimelineEventDao.getPending().forEach { event ->
-                        syncEvent(event).getOrThrow()
-                    }
+            sendAll(recipeTimelineEventDao.getPending()) { event ->
+                val result = syncEvent(event)
+                if (result.exceptionOrNull()?.isPermanentRejection() == true) {
+                    recipeTimelineEventDao.upsert(event.copy(pending = false))
+                    Result.success(Unit)
+                } else {
+                    result
                 }
-                .onFailure {
-                    Timber.w(it, "Pending timeline event sync failed; keeping pending events")
-                }
+            }
         }
 
     private suspend fun syncEvent(event: RecipeTimelineEventEntity): Result<Unit> =
-        runCatching {
+        attempt {
                 val subject =
                     if (event.subject == PENDING_SUBJECT) "${displayName()} made this"
                     else event.subject

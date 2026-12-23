@@ -30,6 +30,20 @@ interface RecipeActionDao {
 
     @Upsert suspend fun upsertAll(actions: List<RecipeActionEntity>)
 
+    /** Marks [sentFavorite] as synced unless the user changed the choice since it was sent. */
+    @Query(
+        "UPDATE recipe_actions SET favoritePending = 0 " +
+            "WHERE recipeId = :recipeId AND isFavorite = :sentFavorite"
+    )
+    suspend fun clearFavoritePending(recipeId: String, sentFavorite: Boolean)
+
+    /** Marks [sentRating] as synced unless the user changed the rating since it was sent. */
+    @Query(
+        "UPDATE recipe_actions SET ratingPending = 0 " +
+            "WHERE recipeId = :recipeId AND rating IS :sentRating"
+    )
+    suspend fun clearRatingPending(recipeId: String, sentRating: Int?)
+
     @Query("DELETE FROM recipe_actions WHERE recipeId = :recipeId")
     suspend fun delete(recipeId: String)
 }

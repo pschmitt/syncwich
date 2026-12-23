@@ -95,14 +95,18 @@ constructor(
                 .onFailure { Timber.w(it, "Recipe action refresh failed; keeping cached actions") }
         }
 
-    /** Retries durable offline choices; each successful flag is cleared independently. */
+    /**
+     * Retries durable offline choices. Each one is sent on its own: a choice the server refuses
+     * (say, for a recipe deleted meanwhile) is dropped from the queue instead of blocking the rest
+     * and failing every later sync.
+     */
     suspend fun syncPendingActions(): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            attempt {
                     val pending = recipeActionDao.getPending()
-                    if (pending.isEmpty()) return@runCatching
+                    if (pending.isEmpty()) return@attempt
                     val userId = requireUserId()
-                    pending.forEach { action -> syncPendingAction(action, userId).getOrThrow() }
+                    sendAll(pending) { action -> syncPendingAction(action, userId) }.getOrThrow()
                 }
                 .onFailure {
                     Timber.w(it, "Pending recipe action sync failed; keeping pending choices")
@@ -121,62 +125,68 @@ constructor(
             .also { recipeActionDao.upsert(it) }
     }
 
-    private suspend fun syncFavorite(action: RecipeActionEntity): Result<Unit> =
-        runCatching {
-                val userId = requireUserId()
-                val response =
-                    if (action.isFavorite) usersApi.addFavorite(userId, action.recipeSlug)
-                    else usersApi.removeFavorite(userId, action.recipeSlug)
-                response.close()
-                recipeActionDao.upsert(
-                    action.copy(favoritePending = false, updatedAt = System.currentTimeMillis())
-                )
-            }
-            .onFailure { Timber.w(it, "Favorite sync failed; keeping the local choice") }
+    private suspend fun syncFavorite(action: RecipeActionEntity): Result<Unit> = attempt {
+        sendFavorite(action, requireUserId()).getOrThrow()
+    }
 
-    private suspend fun syncRating(action: RecipeActionEntity): Result<Unit> =
-        runCatching {
-                val userId = requireUserId()
-                val response =
-                    usersApi.updateRating(
-                        userId,
-                        action.recipeSlug,
-                        UserRatingUpdateDto.forRating(action.rating),
-                    )
-                response.close()
-                recipeActionDao.upsert(
-                    action.copy(ratingPending = false, updatedAt = System.currentTimeMillis())
-                )
-            }
-            .onFailure { Timber.w(it, "Rating sync failed; keeping the local choice") }
+    private suspend fun syncRating(action: RecipeActionEntity): Result<Unit> = attempt {
+        sendRating(action, requireUserId()).getOrThrow()
+    }
 
     private suspend fun syncPendingAction(
         action: RecipeActionEntity,
         userId: String,
-    ): Result<Unit> =
-        runCatching {
-                var current = action
-                if (current.favoritePending) {
-                    val response =
-                        if (current.isFavorite) usersApi.addFavorite(userId, current.recipeSlug)
-                        else usersApi.removeFavorite(userId, current.recipeSlug)
-                    response.close()
-                    current = current.copy(favoritePending = false)
-                    recipeActionDao.upsert(current)
-                }
-                if (current.ratingPending) {
-                    val response =
-                        usersApi.updateRating(
-                            userId,
-                            current.recipeSlug,
-                            UserRatingUpdateDto.forRating(current.rating),
-                        )
-                    response.close()
-                    current = current.copy(ratingPending = false)
-                    recipeActionDao.upsert(current)
-                }
+    ): Result<Unit> {
+        val results =
+            listOfNotNull(
+                if (action.favoritePending) sendFavorite(action, userId) else null,
+                if (action.ratingPending) sendRating(action, userId) else null,
+            )
+        // A refusal is already resolved here; only something worth retrying counts as a failure.
+        return results.firstOrNull { it.exceptionOrNull()?.isPermanentRejection() == false }
+            ?: Result.success(Unit)
+    }
+
+    /**
+     * Only the choice that was sent leaves the queue: when the user changed their mind during the
+     * request, the newer choice stays pending.
+     */
+    private suspend fun sendFavorite(action: RecipeActionEntity, userId: String): Result<Unit> =
+        attempt {
+                val response =
+                    if (action.isFavorite) usersApi.addFavorite(userId, action.recipeSlug)
+                    else usersApi.removeFavorite(userId, action.recipeSlug)
+                response.close()
             }
-            .onFailure { Timber.w(it, "Recipe action sync failed for '${action.recipeSlug}'") }
+            .settle("Favorite", action.recipeSlug) {
+                recipeActionDao.clearFavoritePending(action.recipeId, action.isFavorite)
+            }
+
+    private suspend fun sendRating(action: RecipeActionEntity, userId: String): Result<Unit> =
+        attempt {
+                usersApi
+                    .updateRating(
+                        userId,
+                        action.recipeSlug,
+                        UserRatingUpdateDto.forRating(action.rating),
+                    )
+                    .close()
+            }
+            .settle("Rating", action.recipeSlug) {
+                recipeActionDao.clearRatingPending(action.recipeId, action.rating)
+            }
+
+    /** Takes a sent or refused choice out of the queue; anything else stays pending. */
+    private suspend fun Result<Unit>.settle(
+        kind: String,
+        recipeSlug: String,
+        clearPending: suspend () -> Unit,
+    ): Result<Unit> {
+        val failure = exceptionOrNull()
+        if (failure == null || failure.isPermanentRejection()) clearPending()
+        if (failure != null) Timber.w(failure, "$kind sync failed for '$recipeSlug'")
+        return this
+    }
 
     private suspend fun requireUserId(): String =
         usersApi.getSelf().id?.takeIf { it.isNotBlank() }
