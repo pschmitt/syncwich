@@ -2441,3 +2441,13 @@ made to a live server.
 
 - [x] One refused favorite, rating, or "I made this" event no longer blocks the others or makes every
       later sync fail
+- [x] Pulling to refresh starts at once instead of waiting for the retry delay of a failed sync, and
+      the pull indicator ends with the sync it started
+- [x] Coming back to the app syncs when the last sync is more than 15 minutes old (follows "Sync on
+      app start" and the network settings)
+- [x] Background and first sync load the items of every shopping list, not only the list names
+- [x] Background sync brings in favorites and ratings changed elsewhere
+- [x] Sync errors are readable, and a rejected sign-in asks for a new one instead of retrying
+- [x] Opening a recipe no longer makes the next sync download it again
+- [ ] Decide whether pulling to refresh may use mobile data while "Wi-Fi only" is on (it waits for
+      Wi-Fi today)

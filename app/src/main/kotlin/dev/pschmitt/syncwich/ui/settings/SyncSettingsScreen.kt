@@ -105,13 +105,13 @@ fun SyncSettingsScreen(
                         Modifier.clickable { intervalMenuExpanded = true }
                             .semantics {
                                 contentDescription =
-                                    "Background sync interval: every $syncIntervalHours hours"
+                                    "Background sync interval: ${syncIntervalText(syncIntervalHours)}"
                                 role = Role.Button
                             },
                     leadingContent = { Icon(Icons.Filled.Schedule, contentDescription = null) },
                     headlineContent = { Text("Background sync interval") },
                     supportingContent = {
-                        Text("Check for changes every $syncIntervalHours hours")
+                        Text("Check for changes ${syncIntervalText(syncIntervalHours)}")
                     },
                     trailingContent = {
                         DropdownMenu(
@@ -120,7 +120,12 @@ fun SyncSettingsScreen(
                         ) {
                             syncIntervalPresets.forEach { hours ->
                                 DropdownMenuItem(
-                                    text = { Text("Every $hours hours") },
+                                    text = {
+                                        Text(
+                                            syncIntervalText(hours)
+                                                .replaceFirstChar(Char::uppercase)
+                                        )
+                                    },
                                     onClick = {
                                         viewModel.setSyncIntervalHours(hours)
                                         intervalMenuExpanded = false
@@ -159,3 +164,6 @@ private fun SyncToggleRow(
         },
     )
 }
+
+internal fun syncIntervalText(hours: Int): String =
+    if (hours == 1) "every hour" else "every $hours hours"
