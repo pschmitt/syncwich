@@ -13,11 +13,16 @@ import dev.pschmitt.syncwich.sync.SyncStatusRepository
 import dev.pschmitt.syncwich.sync.SyncStatusState
 import dev.pschmitt.syncwich.ui.common.RefreshState
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class HomeUiState(
     val recentlyViewedRecipes: List<RecipeSummaryEntity> = emptyList(),
@@ -42,10 +47,11 @@ constructor(
     private val recipeHistoryRepository: RecipeHistoryRepository,
     settingsRepository: SettingsRepository,
     private val syncScheduler: SyncScheduler,
-    syncStatusRepository: SyncStatusRepository,
+    private val syncStatusRepository: SyncStatusRepository,
 ) : ViewModel() {
 
     private val userRefreshRequested = MutableStateFlow(false)
+    private var refreshJob: Job? = null
 
     private val favoriteRecipes = recipeRepository.observeFavoriteRecipes()
 
@@ -82,9 +88,7 @@ constructor(
                             // indicator is reserved for a gesture explicitly initiated by the user.
                             isRefreshing = isHomePullToRefreshActive(syncStatus, userRefresh),
                             errorMessage =
-                                syncStatus.errorMessage?.let {
-                                    "Couldn't refresh. Showing saved data. Check your connection."
-                                },
+                                syncStatus.errorMessage?.let { "$it Showing saved data." },
                         ),
                     syncStatus = syncStatus,
                 )
@@ -94,12 +98,31 @@ constructor(
     fun refresh() {
         userRefreshRequested.value = true
         syncScheduler.syncAll()
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            awaitSyncEnd(syncStatusRepository.status)
+            userRefreshRequested.value = false
+        }
     }
 
     private companion object {
         const val MAX_PREVIEW = 5
         const val STOP_TIMEOUT_MS = 5_000L
     }
+}
+
+/** How long a requested sync may take to start before the request counts as over. */
+private const val SYNC_START_TIMEOUT_MS = 10_000L
+
+/**
+ * Returns when the sync the user asked for is over, or did not start (no connection), so that a
+ * later automatic sync does not show the pull indicator again.
+ */
+internal suspend fun awaitSyncEnd(status: Flow<SyncStatus>) {
+    withTimeoutOrNull(SYNC_START_TIMEOUT_MS) {
+        status.first { it.state == SyncStatusState.SYNCING }
+    } ?: return
+    status.first { it.state != SyncStatusState.SYNCING }
 }
 
 internal const val HOME_RECIPE_PREVIEW_LIMIT = 5
