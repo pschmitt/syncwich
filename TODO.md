@@ -2420,3 +2420,24 @@ Kotlin; `:app:compileDebugKotlin :app:testDebugUnitTest` green on rofl-13 withou
 - [x] Verify release build, CI, and patch release (v1.0.12; Sentry enabled/disabled E2E passed)
 
 Status: **done**, 2026-11-29.
+
+## SW-149: Shopping-list changes work offline
+
+- [x] Add an item without a connection: shown at once as "Waiting to sync", survives a restart, sent
+      by `ShoppingPushWorker` (or the regular sync) when the connection returns
+- [x] No duplicates after a lost answer: the item's id is chosen on the device, the quantity is 0 so
+      that Mealie's merge of equal items changes nothing, and a resend looks for the id first
+- [x] Edit, tick, or remove an item before it was sent, also while the request is running
+- [x] A refused item keeps its reason in the row and can be sent again, edited, or discarded
+- [x] Refreshing keeps waiting items and hides removed ones; removing a synced item is queued too
+- [x] Send the item's text as `note`: Mealie computes `display` and does not store it
+- [x] Migrate the database (v14 to v15) instead of wiping it, because it holds unsent changes
+- [ ] Verify on a device against a test server
+
+Create, merge, and delete rules were read from Mealie's source (v3.22.0 and v3.33.0). No write was
+made to a live server.
+
+## SW-150: More reliable background sync
+
+- [x] One refused favorite, rating, or "I made this" event no longer blocks the others or makes every
+      later sync fail

@@ -106,13 +106,13 @@ constructor(
                     syncStep("Refreshing recipe actions…") {
                         recipeAutomationRepository.refreshAutomations()
                     },
+                    // Before the refresh, so the lists come back with these changes in them. No
+                    // request is made when nothing is waiting.
+                    syncStep("Sending shopping-list changes…") {
+                        shoppingListRepository.syncPendingChanges()
+                    },
                     syncStep("Refreshing shopping lists…") {
                         shoppingListRepository.refreshLists()
-                    },
-                    // No request is made when there are no pending offline checked-state changes;
-                    // mirrors recipeActionRepository.syncPendingActions() above.
-                    syncStep("Syncing shopping-list checks…") {
-                        shoppingListRepository.syncPendingItemChecks()
                     },
                     syncStep("Refreshing cookbooks…") {
                         cookbookRepository.refreshCookbooks(forceRefresh = false)

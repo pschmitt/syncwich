@@ -28,6 +28,8 @@ Syncwich is an independent Mealie client. It is still under active development; 
 - Recipe actions including favorites, ratings, “I made this”, timeline events, sharing, and browser links
 - Import recipes from URLs and open shared Mealie URLs/assets in Syncwich
 - Meal plan calendar and shopping lists
+- Add, tick, and remove shopping items without a connection: new ones are marked "Waiting to sync"
+  and are sent as soon as you are online again
 - Cookbooks and their recipe collections
 - Customizable navigation bar, light/dark/automatic themes, font size, and sync policy
 - Optional encrypted backups with password and schedule support

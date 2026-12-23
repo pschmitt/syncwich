@@ -2,6 +2,8 @@ package dev.pschmitt.syncwich.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.pschmitt.syncwich.data.db.dao.CategoryDao
 import dev.pschmitt.syncwich.data.db.dao.CookbookDao
 import dev.pschmitt.syncwich.data.db.dao.FoodDao
@@ -42,9 +44,11 @@ import dev.pschmitt.syncwich.data.db.entity.UnitEntity
  * The offline recipe cache - see AGENTS.md's architecture section. Every read path in the app reads
  * from here first; the network is only ever a best-effort background refresh.
  *
- * No app has shipped with version 1 yet and every table here is a fully rebuildable server-side
- * cache, not user data, so [DatabaseModule] wires this up with `fallbackToDestructiveMigration()`
- * rather than a hand-written `Migration` - a schema bump just triggers a resync on next launch.
+ * Almost everything here is a rebuildable server-side cache, but the pending rows (favorites,
+ * ratings, "I made this" events, shopping-list changes) exist only on this device until they are
+ * sent. So a schema bump needs a [Migration][androidx.room.migration.Migration] from now on, see
+ * [MIGRATION_14_15]; [DatabaseModule] keeps `fallbackToDestructiveMigration()` for versions before
+ * 14 only as a last resort.
  */
 @Database(
     entities =
@@ -71,6 +75,7 @@ import dev.pschmitt.syncwich.data.db.entity.UnitEntity
             RecipeToolCrossRef::class,
             RecipeFoodCrossRef::class,
         ],
+    // v15: SW-149 adds the queue columns for shopping items added or removed offline.
     // v14: SW-142 adds a recipe<->food cross-ref (populated by a bulk fetch of every recipe's full
     // detail, since food references only exist in `/api/recipes/{slug}`, not the list endpoint -
     // see RecipeRepository.refreshRecipeFoodCrossRefs) and RecipeSummaryEntity/RecipeDetailEntity
@@ -101,7 +106,7 @@ import dev.pschmitt.syncwich.data.db.entity.UnitEntity
     // this pre-1.0, in their own worktrees, to different version numbers with different entities;
     // reconciled to v4 on merge. No migration path exists yet - see DatabaseModule's
     // fallbackToDestructiveMigration().
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -137,3 +142,19 @@ abstract class AppDatabase : RoomDatabase() {
         const val SCHEMA_VERSION = 14
     }
 }
+
+/** Adds the shopping-item queue columns without dropping changes that still wait to be sent. */
+val MIGRATION_14_15 =
+    object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_14_15_STATEMENTS.forEach(db::execSQL)
+        }
+    }
+
+internal val MIGRATION_14_15_STATEMENTS =
+    listOf(
+        "ALTER TABLE shopping_list_items ADD COLUMN createPending INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE shopping_list_items ADD COLUMN createAttempted INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE shopping_list_items ADD COLUMN deletePending INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE shopping_list_items ADD COLUMN syncError TEXT",
+    )

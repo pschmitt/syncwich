@@ -2,6 +2,7 @@ package dev.pschmitt.syncwich.ui.shoppinglists
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,10 +14,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -32,6 +36,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -51,15 +56,15 @@ fun ShoppingListDetailScreen(
     val list by viewModel.list.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
-    val addItemState by viewModel.addItemState.collectAsStateWithLifecycle()
+    val itemEditorState by viewModel.itemEditorState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
-    if (addItemState.isOpen) {
-        AddShoppingItemDialog(
-            state = addItemState,
-            onTextChange = viewModel::onAddItemTextChange,
-            onConfirm = viewModel::confirmAddItem,
-            onDismiss = viewModel::dismissAddItem,
+    if (itemEditorState.isOpen) {
+        ShoppingItemDialog(
+            state = itemEditorState,
+            onTextChange = viewModel::onItemTextChange,
+            onConfirm = viewModel::confirmItemEditor,
+            onDismiss = viewModel::dismissItemEditor,
         )
     }
 
@@ -131,6 +136,8 @@ fun ShoppingListDetailScreen(
                             item = item,
                             onCheckedChange = { checked -> viewModel.setChecked(item.id, checked) },
                             onRemove = { viewModel.removeItem(item.id) },
+                            onEdit = { viewModel.startEditItem(item) },
+                            onRetry = { viewModel.retryItem(item.id) },
                         )
                         HorizontalDivider()
                     }
@@ -141,16 +148,19 @@ fun ShoppingListDetailScreen(
 }
 
 /**
- * Toggleable (SW-24/SW-33): checking/unchecking calls [onCheckedChange], which writes to Room
- * before any network sync - see `ShoppingListRepository.setItemChecked`'s kdoc - so the row updates
- * immediately even offline. [onRemove] deletes the item outright.
+ * Every action writes to Room before any network request, so the row updates immediately even
+ * offline. An item the server does not have yet says so and can still be edited; one it refused
+ * shows the reason and can be sent again or discarded.
  */
 @Composable
 private fun ShoppingListItemRow(
     item: ShoppingListItemEntity,
     onCheckedChange: (Boolean) -> Unit,
     onRemove: () -> Unit,
+    onEdit: () -> Unit,
+    onRetry: () -> Unit,
 ) {
+    val refused = item.syncError != null
     ListItem(
         headlineContent = {
             Text(
@@ -161,26 +171,74 @@ private fun ShoppingListItemRow(
                     else MaterialTheme.colorScheme.onSurface,
             )
         },
-        supportingContent = item.note?.takeIf { it.isNotBlank() }?.let { note -> { Text(note) } },
+        supportingContent =
+            shoppingItemSupportingText(item)?.let { text ->
+                {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.createPending) {
+                            Icon(
+                                if (refused) Icons.Filled.ErrorOutline else Icons.Filled.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint =
+                                    if (refused) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text,
+                            color =
+                                if (refused) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
         leadingContent = { Checkbox(checked = item.checked, onCheckedChange = onCheckedChange) },
         trailingContent = {
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = "Remove item")
+            Row {
+                if (refused) {
+                    IconButton(onClick = onRetry) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Send again")
+                    }
+                }
+                if (item.createPending) {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit item")
+                    }
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = if (refused) "Discard item" else "Remove item",
+                    )
+                }
             }
         },
     )
 }
 
+/** Mealie's display text already contains the note, so it is only shown when it adds something. */
+internal fun shoppingItemSupportingText(item: ShoppingListItemEntity): String? =
+    when {
+        item.syncError != null -> item.syncError
+        item.createPending -> "Waiting to sync"
+        else -> item.note?.takeIf { it.isNotBlank() && it !in item.display }
+    }
+
 @Composable
-private fun AddShoppingItemDialog(
-    state: AddShoppingItemState,
+private fun ShoppingItemDialog(
+    state: ShoppingItemEditorState,
     onTextChange: (String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add item") },
+        title = { Text(if (state.editedItemId == null) "Add item" else "Edit item") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -190,22 +248,17 @@ private fun AddShoppingItemDialog(
                     singleLine = true,
                     isError = state.errorMessage != null,
                     supportingText = state.errorMessage?.let { { Text(it) } },
-                    enabled = !state.isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !state.isSaving) {
-                if (state.isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text("Add")
-                }
+            TextButton(onClick = onConfirm) {
+                Text(if (state.editedItemId == null) "Add" else "Save")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !state.isSaving) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }

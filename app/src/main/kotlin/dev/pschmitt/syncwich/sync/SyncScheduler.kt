@@ -4,6 +4,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -97,6 +98,30 @@ constructor(
         workManager.enqueueUniqueWork(STARTUP_WORK_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
+    /**
+     * Sends queued shopping-list changes as soon as there is a connection. A new request replaces a
+     * waiting or running one, so a fresh change is never stuck behind a retry delay; interrupting a
+     * pass is safe because the queue recognizes what already arrived.
+     */
+    fun sendShoppingChanges() {
+        val request =
+            OneTimeWorkRequestBuilder<ShoppingPushWorker>()
+                .setConstraints(
+                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                )
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL,
+                    PUSH_BACKOFF_DELAY_SECONDS,
+                    TimeUnit.SECONDS,
+                )
+                .build()
+        workManager.enqueueUniqueWork(
+            SHOPPING_PUSH_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
     /** Queues the non-blocking full pass used at startup for an explicit manual refresh. */
     fun syncAll() {
         scheduleStartup()
@@ -122,6 +147,8 @@ constructor(
     companion object {
         const val PERIODIC_WORK_NAME = "syncwich_periodic_sync"
         const val STARTUP_WORK_NAME = "syncwich_startup_sync"
+        const val SHOPPING_PUSH_WORK_NAME = "syncwich_shopping_push"
+        const val PUSH_BACKOFF_DELAY_SECONDS = 30L
         const val BACKOFF_DELAY_MINUTES = 15L
         const val STARTUP_SYNC_DELAY_MILLIS = 2_000L
     }

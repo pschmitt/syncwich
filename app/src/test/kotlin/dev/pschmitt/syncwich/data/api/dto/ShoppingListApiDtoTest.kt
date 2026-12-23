@@ -105,14 +105,24 @@ class ShoppingListApiDtoTest {
     }
 
     @Test
-    fun `encodes a create-item request with only shoppingListId required`() {
+    fun `a create-item request always carries its id, text and zero quantity`() {
+        // The app's Json drops default values, and the server's default quantity is 1.
         val encoded =
             json.encodeToString(
-                CreateShoppingListItemDto(shoppingListId = "5aa52dd6", display = "2 apples")
+                CreateShoppingListItemDto(
+                    id = "item-3",
+                    shoppingListId = "5aa52dd6",
+                    note = "2 apples",
+                    quantity = 0.0,
+                    checked = false,
+                    position = 0,
+                )
             )
 
-        assertTrue(encoded.contains("\"shoppingListId\":\"5aa52dd6\""))
-        assertTrue(encoded.contains("\"display\":\"2 apples\""))
+        assertEquals(
+            """{"id":"item-3","shoppingListId":"5aa52dd6","note":"2 apples","quantity":0.0,"checked":false,"position":0}""",
+            encoded,
+        )
     }
 
     @Test

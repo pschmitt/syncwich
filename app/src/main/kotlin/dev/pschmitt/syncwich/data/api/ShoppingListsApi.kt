@@ -25,7 +25,7 @@ import retrofit2.http.Query
  * /api/households/shopping/items` ("Create One", `ShoppingListItemCreate` ->
  * `ShoppingListItemsCollectionOut`), `PUT /api/households/shopping/items/{item_id}` ("Update One",
  * `ShoppingListItemUpdate`), and `DELETE /api/households/shopping/items/{item_id}` ("Delete One",
- * no body).
+ * no body). Deleting an item that is already gone succeeds as well.
  *
  * [getShoppingItemRaw]/[updateShoppingItemRaw] deliberately decode the single-item GET/PUT as an
  * opaque [JsonObject] rather than a typed DTO: `ShoppingListItemUpdate` is a full-replace body, and

@@ -8,6 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.pschmitt.syncwich.data.db.AppDatabase
+import dev.pschmitt.syncwich.data.db.MIGRATION_14_15
 import dev.pschmitt.syncwich.data.db.dao.CategoryDao
 import dev.pschmitt.syncwich.data.db.dao.CookbookDao
 import dev.pschmitt.syncwich.data.db.dao.FoodDao
@@ -32,9 +33,9 @@ object DatabaseModule {
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "syncwich.db")
-            // Every table here is a fully rebuildable server-side cache, not user data - see
-            // AppDatabase's version changelog comment - so a schema bump just wipes and resyncs
-            // rather than needing a hand-written Migration.
+            // Unsent changes live here too, so schema bumps are migrated. Wiping and resyncing
+            // remains the last resort for databases without a migration path (before v14).
+            .addMigrations(MIGRATION_14_15)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 

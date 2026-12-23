@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListEntity
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
 import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
+import dev.pschmitt.syncwich.sync.SyncScheduler
 import dev.pschmitt.syncwich.ui.common.RefreshState
 import dev.pschmitt.syncwich.ui.common.refreshErrorMessage
 import dev.pschmitt.syncwich.ui.navigation.Route
@@ -20,26 +21,29 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** In-screen "add item" dialog state (SW-24/SW-33), mirrors `MealPlanEditorState`'s shape. */
-data class AddShoppingItemState(
+/** In-screen dialog state for a new item, or for a waiting one when [editedItemId] is set. */
+data class ShoppingItemEditorState(
     val isOpen: Boolean = false,
+    val editedItemId: String? = null,
     val display: String = "",
-    val isSaving: Boolean = false,
     val errorMessage: String? = null,
 )
 
 @HiltViewModel
 class ShoppingListDetailViewModel
 @Inject
-constructor(private val repository: ShoppingListRepository, savedStateHandle: SavedStateHandle) :
-    ViewModel() {
+constructor(
+    private val repository: ShoppingListRepository,
+    private val syncScheduler: SyncScheduler,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
 
     private val listId: String = savedStateHandle.toRoute<Route.ShoppingListDetail>().listId
     private val _refreshState = MutableStateFlow(RefreshState())
     val refreshState: StateFlow<RefreshState> = _refreshState.asStateFlow()
 
-    private val _addItemState = MutableStateFlow(AddShoppingItemState())
-    val addItemState: StateFlow<AddShoppingItemState> = _addItemState.asStateFlow()
+    private val _itemEditorState = MutableStateFlow(ShoppingItemEditorState())
+    val itemEditorState: StateFlow<ShoppingItemEditorState> = _itemEditorState.asStateFlow()
 
     val list: StateFlow<ShoppingListEntity?> =
         repository
@@ -58,6 +62,8 @@ constructor(private val repository: ShoppingListRepository, savedStateHandle: Sa
     fun refresh() {
         viewModelScope.launch {
             _refreshState.value = RefreshState(isRefreshing = true)
+            // What is still waiting stays marked in the list; the refresh reports being offline.
+            repository.syncPendingChanges()
             _refreshState.value =
                 RefreshState(
                     errorMessage = refreshErrorMessage(repository.refreshListDetail(listId))
@@ -66,58 +72,52 @@ constructor(private val repository: ShoppingListRepository, savedStateHandle: Sa
     }
 
     /**
-     * Fire-and-forget, like `RecipeDetailViewModel.setFavorite`: [ShoppingListRepository]'s Room
-     * write happens before any network call, so the checkbox already reflects the choice by the
-     * time this suspend call returns; a failed sync is retried later, not surfaced here.
+     * Every change is written to Room first, so the list shows it at once, and is then sent as soon
+     * as there is a connection.
      */
-    fun setChecked(itemId: String, checked: Boolean) {
-        viewModelScope.launch { repository.setItemChecked(itemId, checked) }
+    private fun change(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            block()
+            syncScheduler.sendShoppingChanges()
+        }
     }
 
-    /**
-     * Fire-and-forget: a failed delete simply leaves the item cached, which is the correct state.
-     */
-    fun removeItem(itemId: String) {
-        viewModelScope.launch { repository.removeItem(itemId) }
+    fun setChecked(itemId: String, checked: Boolean) = change {
+        repository.setItemChecked(itemId, checked)
     }
+
+    fun removeItem(itemId: String) = change { repository.removeItem(itemId) }
+
+    fun retryItem(itemId: String) = change { repository.retryItem(itemId) }
 
     fun startAddItem() {
-        _addItemState.value = AddShoppingItemState(isOpen = true)
+        _itemEditorState.value = ShoppingItemEditorState(isOpen = true)
     }
 
-    fun onAddItemTextChange(value: String) {
-        if (_addItemState.value.isSaving) return
-        _addItemState.update { it.copy(display = value, errorMessage = null) }
+    fun startEditItem(item: ShoppingListItemEntity) {
+        _itemEditorState.value =
+            ShoppingItemEditorState(isOpen = true, editedItemId = item.id, display = item.display)
     }
 
-    fun dismissAddItem() {
-        if (_addItemState.value.isSaving) return
-        _addItemState.value = AddShoppingItemState()
+    fun onItemTextChange(value: String) {
+        _itemEditorState.update { it.copy(display = value, errorMessage = null) }
     }
 
-    fun confirmAddItem() {
-        val state = _addItemState.value
-        if (state.isSaving) return
-        if (state.display.isBlank()) {
-            _addItemState.update { it.copy(errorMessage = "Enter an item") }
+    fun dismissItemEditor() {
+        _itemEditorState.value = ShoppingItemEditorState()
+    }
+
+    fun confirmItemEditor() {
+        val state = _itemEditorState.value
+        val text = state.display.trim()
+        if (text.isEmpty()) {
+            _itemEditorState.update { it.copy(errorMessage = "Enter an item") }
             return
         }
-        _addItemState.update { it.copy(isSaving = true, errorMessage = null) }
-        viewModelScope.launch {
-            repository
-                .addItem(listId, state.display.trim())
-                .fold(
-                    onSuccess = { _addItemState.value = AddShoppingItemState() },
-                    onFailure = {
-                        _addItemState.update {
-                            it.copy(
-                                isSaving = false,
-                                errorMessage =
-                                    "Couldn't add item. Check your connection and try again.",
-                            )
-                        }
-                    },
-                )
+        dismissItemEditor()
+        change {
+            if (state.editedItemId == null) repository.addItem(listId, text)
+            else repository.editWaitingItem(state.editedItemId, text)
         }
     }
 }
