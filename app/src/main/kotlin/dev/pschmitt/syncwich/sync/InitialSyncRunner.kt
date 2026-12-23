@@ -106,7 +106,7 @@ constructor(
                 )
             InitialSyncStage.ShoppingLists ->
                 refreshAndCount(
-                    refresh = { shoppingListRepository.refreshLists() },
+                    refresh = { shoppingListRepository.refreshListsWithItems() },
                     count = { shoppingListRepository.observeLists().first().size },
                 )
             InitialSyncStage.Cookbooks ->

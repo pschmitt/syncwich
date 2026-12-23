@@ -30,9 +30,9 @@ import timber.log.Timber
 /**
  * Refreshes the offline recipe cache in the background: recipe list, category/tag/food/tool/unit/
  * label/recipe-action dictionaries, cookbooks (plus each cookbook's matching recipes), the shopping
- * list-of-lists, a rolling meal-plan window, and best-effort image prefetching from the existing
- * Room cache. Never wipes or blocks what's already cached on failure - each repository's own
- * `refresh*` function already logs and swallows its own errors (see
+ * lists with their items, favorites and ratings, a rolling meal-plan window, and best-effort image
+ * prefetching from the existing Room cache. Never wipes or blocks what's already cached on
+ * failure - each repository's own `refresh*` function already logs and swallows its own errors (see
  * [RecipeRepository.refreshRecipes]'s kdoc), so a bad run here only means "still showing what's
  * last cached", never a blank screen.
  *
@@ -93,6 +93,11 @@ constructor(
                     syncStep("Syncing recipe actions…") {
                         recipeActionRepository.syncPendingActions()
                     },
+                    // After sending, so a choice made on this phone is not taken back; brings in
+                    // favorites and ratings changed on the web or another phone.
+                    syncStep("Refreshing favorites and ratings…") {
+                        recipeActionRepository.refreshFromServer()
+                    },
                     // Retries any “I made this” taps recorded while offline.
                     syncStep("Syncing cooking events…") {
                         recipeTimelineRepository.syncPendingEvents()
@@ -112,7 +117,7 @@ constructor(
                         shoppingListRepository.syncPendingChanges()
                     },
                     syncStep("Refreshing shopping lists…") {
-                        shoppingListRepository.refreshLists()
+                        shoppingListRepository.refreshListsWithItems()
                     },
                     syncStep("Refreshing cookbooks…") {
                         cookbookRepository.refreshCookbooks(forceRefresh = false)
@@ -139,10 +144,10 @@ constructor(
             syncNotifier.notifySyncSucceeded()
             Result.success()
         } else {
-            val message = failures.first().message?.takeIf { it.isNotBlank() } ?: "Sync failed"
+            val message = syncFailureMessage(failures)
             settingsRepository.recordSyncFailure(message)
-            Timber.w("Sync completed with ${failures.size} failure(s): $message")
-            if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+            Timber.w(failures.first(), "Sync completed with ${failures.size} failure(s): $message")
+            if (runAttemptCount < MAX_RETRY_ATTEMPTS && isWorthRetrying(failures)) {
                 syncNotifier.notifySyncRetry(runAttemptCount + 1)
                 Result.retry()
             } else {
