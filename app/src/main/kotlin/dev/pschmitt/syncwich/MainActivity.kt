@@ -30,6 +30,7 @@ import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.data.settings.ThemeMode
 import dev.pschmitt.syncwich.sync.SyncNotifier
+import dev.pschmitt.syncwich.sync.SyncScheduler
 import dev.pschmitt.syncwich.ui.navigation.Route
 import dev.pschmitt.syncwich.ui.navigation.SyncwichNavHost
 import dev.pschmitt.syncwich.ui.recovery.StartupCrashRecoveryScreen
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var syncNotifier: SyncNotifier
+    @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var startupCrashReporter: StartupCrashReporter
     private val incomingIntent = MutableStateFlow<Intent?>(null)
 
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         syncNotifier.onAppForeground()
+        syncScheduler.syncIfStale()
     }
 
     override fun onStop() {

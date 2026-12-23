@@ -1,6 +1,10 @@
 package dev.pschmitt.syncwich.sync
 
+import androidx.work.ExistingWorkPolicy
+import androidx.work.WorkInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncSchedulerTest {
@@ -13,5 +17,28 @@ class SyncSchedulerTest {
     @Test
     fun `automatic startup is immediate when cache is empty`() {
         assertEquals(0L, startupSyncDelayMillis(false))
+    }
+
+    @Test
+    fun `an immediate sync replaces one that waits for its retry`() {
+        assertEquals(
+            ExistingWorkPolicy.REPLACE,
+            immediateSyncPolicy(listOf(WorkInfo.State.ENQUEUED)),
+        )
+        assertEquals(ExistingWorkPolicy.REPLACE, immediateSyncPolicy(emptyList()))
+    }
+
+    @Test
+    fun `an immediate sync never interrupts a running one`() {
+        assertEquals(ExistingWorkPolicy.KEEP, immediateSyncPolicy(listOf(WorkInfo.State.RUNNING)))
+    }
+
+    @Test
+    fun `returning to the app only syncs a cache that went stale`() {
+        val now = 10 * SyncScheduler.STALE_ON_RETURN_MILLIS
+
+        assertTrue(isStaleOnReturn(now - SyncScheduler.STALE_ON_RETURN_MILLIS, now))
+        assertFalse(isStaleOnReturn(now - 1_000, now))
+        assertFalse(isStaleOnReturn(null, now))
     }
 }
