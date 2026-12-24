@@ -38,6 +38,13 @@ data class SettingsBackupSnapshot(
     val lastBackupError: String? = null,
 )
 
+/** Which "last synced" information is right after a restore. */
+enum class RestoredSyncState {
+    FromBackup,
+    Unchanged,
+    NeverSynced,
+}
+
 /** Replaces all preferences with those of a v2 backup, which may still use older settings. */
 internal fun SettingsBackupSnapshot.restorePreferencesInto(target: MutablePreferences) {
     target.clear()

@@ -24,6 +24,11 @@ constructor(
     suspend fun signOut() {
         settingsRepository.clear()
         settingsRepository.resetSyncState()
+        clearOfflineData()
+    }
+
+    /** Removes what came from the server, including changes that were not sent to it yet. */
+    suspend fun clearOfflineData() {
         withContext(Dispatchers.IO) { database.clearAllTables() }
         recipeHistoryRepository.clear()
     }

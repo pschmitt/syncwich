@@ -132,7 +132,8 @@ constructor(
     fun restoreBackup(uri: Uri, password: String? = null) {
         _uiState.value = OnboardingUiState.Validating
         viewModelScope.launch {
-            runCatching { backupManager.restore(uri, password) }
+            // Nothing can be waiting here: there is no connection that is replaced.
+            runCatching { backupManager.restore(uri, password, loseUnsentChanges = true) }
                 .onSuccess {
                     backupScheduler.schedule()
                     _uiState.value = OnboardingUiState.Success(restoredBackup = true)

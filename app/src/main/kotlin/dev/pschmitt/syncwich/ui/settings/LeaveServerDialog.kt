@@ -48,6 +48,16 @@ internal fun serverSwitchPrompt(unsentChanges: UnsentChanges): LeaveServerPrompt
         leave = "Switch and lose them",
     )
 
+internal fun restorePrompt(unsentChanges: UnsentChanges): LeaveServerPrompt =
+    LeaveServerPrompt(
+        title = "Restore and lose changes?",
+        text =
+            "${unsentChangesText(unsentChanges)} Restore the backup after they are sent, " +
+                "or they are lost.",
+        stay = "Don't restore",
+        leave = "Restore and lose them",
+    )
+
 /** For example "3 shopping changes and 1 rating haven't been sent yet." */
 internal fun unsentChangesText(changes: UnsentChanges): String {
     val kinds =

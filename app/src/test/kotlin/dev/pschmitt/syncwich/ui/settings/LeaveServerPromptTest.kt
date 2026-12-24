@@ -55,4 +55,13 @@ class LeaveServerPromptTest {
         assertTrue(prompt.text.startsWith("2 favorites haven't been sent yet."))
         assertEquals("Switch and lose them", prompt.leave)
     }
+
+    @Test
+    fun `restoring a backup warns the same way`() {
+        val prompt = restorePrompt(UnsentChanges(shopping = 1))
+
+        assertTrue(prompt.text.startsWith("1 shopping change hasn't been sent yet."))
+        assertEquals("Don't restore", prompt.stay)
+        assertEquals("Restore and lose them", prompt.leave)
+    }
 }

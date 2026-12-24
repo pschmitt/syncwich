@@ -1,6 +1,8 @@
 package dev.pschmitt.syncwich.data.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -328,10 +330,16 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         )
     }
 
-    suspend fun restoreBackupSettings(snapshot: SettingsBackupSnapshot) {
+    /** [syncState] is separate, because it has to describe the offline data on this phone. */
+    suspend fun restoreBackupSettings(
+        snapshot: SettingsBackupSnapshot,
+        syncState: RestoredSyncState = RestoredSyncState.FromBackup,
+    ) {
         if (snapshot.settingsVersion >= SETTINGS_BACKUP_VERSION) {
             context.syncwichDataStore.edit { dataStorePreferences ->
+                val before = dataStorePreferences.toPreferences()
                 snapshot.restorePreferencesInto(dataStorePreferences)
+                applySyncState(syncState, before, dataStorePreferences)
                 if (snapshot.navigationBarVisibleItems.isNotEmpty()) {
                     val restored = snapshot.restoredNavigationBarVisibility()
                     dataStorePreferences[KEY_NAV_BAR_HIDDEN_ITEMS] =
@@ -350,6 +358,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
         val restoredNavigationBarVisibility = snapshot.restoredNavigationBarVisibility()
         context.syncwichDataStore.edit { prefs ->
+            val before = prefs.toPreferences()
             prefs[KEY_NAV_BAR_ORDER] = navigationBarOrderToString(snapshot.navigationBarOrder)
             prefs[KEY_NAV_BAR_HIDDEN_ITEMS] =
                 navigationBarOrderToString(restoredNavigationBarVisibility.hiddenItems.toList())
@@ -374,8 +383,24 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 ?: prefs.remove(KEY_LAST_BACKUP_AT)
             snapshot.lastBackupError?.let { prefs[KEY_LAST_BACKUP_ERROR] = it }
                 ?: prefs.remove(KEY_LAST_BACKUP_ERROR)
+            applySyncState(syncState, before, prefs)
         }
         setScheduledBackupPassword(snapshot.scheduledBackupPassword)
+    }
+
+    private fun applySyncState(
+        syncState: RestoredSyncState,
+        before: Preferences,
+        target: MutablePreferences,
+    ) {
+        if (syncState == RestoredSyncState.FromBackup) return
+        target.remove(KEY_INITIAL_SYNC_COMPLETED)
+        target.remove(KEY_LAST_SYNC_AT)
+        target.remove(KEY_LAST_SYNC_ERROR)
+        if (syncState == RestoredSyncState.NeverSynced) return
+        before[KEY_INITIAL_SYNC_COMPLETED]?.let { target[KEY_INITIAL_SYNC_COMPLETED] = it }
+        before[KEY_LAST_SYNC_AT]?.let { target[KEY_LAST_SYNC_AT] = it }
+        before[KEY_LAST_SYNC_ERROR]?.let { target[KEY_LAST_SYNC_ERROR] = it }
     }
 
     /** Atomically records the first sync as complete and updates the ordinary sync metadata. */

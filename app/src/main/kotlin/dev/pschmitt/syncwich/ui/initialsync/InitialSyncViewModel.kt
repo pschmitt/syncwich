@@ -3,6 +3,7 @@ package dev.pschmitt.syncwich.ui.initialsync
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.pschmitt.syncwich.data.backup.BackupManager
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.sync.InitialSyncException
 import dev.pschmitt.syncwich.sync.InitialSyncProgress
@@ -36,11 +37,15 @@ class InitialSyncViewModel
 constructor(
     private val runner: InitialSyncRunner,
     private val settingsRepository: SettingsRepository,
+    private val backupManager: BackupManager,
     syncScheduler: SyncScheduler,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<InitialSyncUiState>(InitialSyncUiState.Starting)
     val uiState: StateFlow<InitialSyncUiState> = _uiState.asStateFlow()
+
+    /** Says why everything is loaded again after a backup was restored. */
+    val offlineDataMissing: StateFlow<Boolean> = backupManager.offlineDataMissing
 
     private var syncJob: Job? = null
 
@@ -57,6 +62,7 @@ constructor(
 
     fun cancel() {
         syncJob?.cancel()
+        backupManager.offlineDataNoticed()
         _uiState.value = InitialSyncUiState.Cancelled
     }
 
@@ -73,6 +79,7 @@ constructor(
                 .run { progress -> _uiState.value = InitialSyncUiState.Syncing(progress) }
                 .fold(
                     onSuccess = {
+                        backupManager.offlineDataNoticed()
                         settingsRepository.recordInitialSyncSuccess()
                         _uiState.value = InitialSyncUiState.Completed
                     },

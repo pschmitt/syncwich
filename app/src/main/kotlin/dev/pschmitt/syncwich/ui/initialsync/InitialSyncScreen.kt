@@ -38,6 +38,7 @@ fun InitialSyncScreen(
     modifier: Modifier = Modifier,
     viewModel: InitialSyncViewModel = hiltViewModel(),
 ) {
+    val offlineDataMissing by viewModel.offlineDataMissing.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState) {
@@ -71,7 +72,11 @@ fun InitialSyncScreen(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = stringResource(R.string.initial_sync_subtitle),
+                    text =
+                        stringResource(
+                            if (offlineDataMissing) R.string.initial_sync_after_restore
+                            else R.string.initial_sync_subtitle
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

@@ -5,18 +5,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.pschmitt.syncwich.data.backup.BackupFormatException
+import dev.pschmitt.syncwich.data.backup.BackupLosesChangesException
 import dev.pschmitt.syncwich.data.backup.BackupManager
 import dev.pschmitt.syncwich.data.backup.BackupPasswordRequiredException
 import dev.pschmitt.syncwich.data.backup.BackupScheduler
 import dev.pschmitt.syncwich.data.backup.BackupWrongPasswordException
+import dev.pschmitt.syncwich.data.backup.RestoreResult
+import dev.pschmitt.syncwich.data.backup.RestoredOfflineData
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
 import dev.pschmitt.syncwich.data.settings.BackupFrequency
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.sync.SyncScheduler
 import javax.inject.Inject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface BackupOperationState {
     data object Idle : BackupOperationState
@@ -24,6 +30,13 @@ sealed interface BackupOperationState {
     data object Working : BackupOperationState
 
     data class PasswordRequired(val uri: Uri) : BackupOperationState
+
+    /** Restoring loses changes that were not sent yet. */
+    data class ConfirmRestore(
+        val uri: Uri,
+        val password: String?,
+        val unsentChanges: UnsentChanges,
+    ) : BackupOperationState
 
     data class Success(val message: String) : BackupOperationState
 
@@ -58,25 +71,31 @@ constructor(
         viewModelScope.launch { settingsRepository.setBackupIncludeCache(enabled) }
     }
 
-    fun restore(uri: Uri, password: String? = null) {
+    fun restore(uri: Uri, password: String? = null, loseUnsentChanges: Boolean = false) {
         viewModelScope.launch {
             _operation.value = BackupOperationState.Working
-            try {
-                val manifest = backupManager.restore(uri, password)
-                backupScheduler.schedule()
-                // The restored settings (including the sync network policy) are already in
-                // effect at this point, so scheduleStartup()'s WorkManager constraints honor
-                // whatever the restore brought back (e.g. mobile data off).
-                syncScheduler.schedulePeriodic()
-                syncScheduler.scheduleStartup()
-                _operation.value =
-                    BackupOperationState.Success(
-                        "Restored Syncwich backup from ${manifest.appVersionName}"
-                    )
-            } catch (_: BackupPasswordRequiredException) {
-                _operation.value = BackupOperationState.PasswordRequired(uri)
-            } catch (error: Exception) {
-                _operation.value = BackupOperationState.Error(error.toUserMessage())
+            // A restore can replace this screen, but still has to be finished.
+            withContext(NonCancellable) {
+                try {
+                    val result = backupManager.restore(uri, password, loseUnsentChanges)
+                    backupScheduler.schedule()
+                    // The restored settings (including the sync network policy) are already in
+                    // effect at this point, so scheduleStartup()'s WorkManager constraints honor
+                    // whatever the restore brought back (e.g. mobile data off).
+                    syncScheduler.schedulePeriodic()
+                    // Without offline data the first-sync screen loads everything instead.
+                    if (result.offlineData != RestoredOfflineData.Missing) {
+                        syncScheduler.scheduleStartup()
+                    }
+                    _operation.value = BackupOperationState.Success(restoredMessage(result))
+                } catch (_: BackupPasswordRequiredException) {
+                    _operation.value = BackupOperationState.PasswordRequired(uri)
+                } catch (question: BackupLosesChangesException) {
+                    _operation.value =
+                        BackupOperationState.ConfirmRestore(uri, password, question.unsentChanges)
+                } catch (error: Exception) {
+                    _operation.value = BackupOperationState.Error(error.toUserMessage())
+                }
             }
         }
     }
@@ -119,4 +138,16 @@ constructor(
             is BackupFormatException -> message ?: "The backup file is not valid."
             else -> message?.takeIf(String::isNotBlank) ?: "The backup operation failed."
         }
+}
+
+internal fun restoredMessage(result: RestoreResult): String {
+    val restored = "Restored Syncwich backup from ${result.manifest.appVersionName}."
+    return when (result.offlineData) {
+        RestoredOfflineData.FromBackup -> restored
+        RestoredOfflineData.Kept ->
+            "$restored The offline data wasn't in the backup. What was already on this phone is " +
+                "still here and is loaded again."
+        RestoredOfflineData.Missing ->
+            "$restored The offline data wasn't in the backup and is loaded again."
+    }
 }

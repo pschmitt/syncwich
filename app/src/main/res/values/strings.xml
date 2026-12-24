@@ -23,6 +23,7 @@
 
     <string name="initial_sync_title">Setting up your recipe box</string>
     <string name="initial_sync_subtitle">Syncwich is filling its offline cache. You can continue with cached data if you need to.</string>
+    <string name="initial_sync_after_restore">The offline data wasn\'t in the backup, so Syncwich loads it again from your Mealie server. Your connection and settings were restored.</string>
     <string name="initial_sync_starting">Preparing the first sync…</string>
     <string name="initial_sync_stage_syncing">Syncing %1$s…</string>
     <string name="initial_sync_stage_complete">Synced %1$s</string>

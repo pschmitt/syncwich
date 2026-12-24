@@ -1,17 +1,17 @@
 package dev.pschmitt.syncwich.data.backup
 
 import android.content.Context
-import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.annotation.Keep
-import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.pschmitt.syncwich.BuildConfig
 import dev.pschmitt.syncwich.data.db.AppDatabase
-import dev.pschmitt.syncwich.data.db.upgradeStatements
+import dev.pschmitt.syncwich.data.repository.AccountRepository
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
+import dev.pschmitt.syncwich.data.repository.UnsentChangesRepository
 import dev.pschmitt.syncwich.data.settings.MealieAuthMethod
 import dev.pschmitt.syncwich.data.settings.NavigationBarCacheAvailability
+import dev.pschmitt.syncwich.data.settings.RestoredSyncState
 import dev.pschmitt.syncwich.data.settings.SETTINGS_BACKUP_VERSION
 import dev.pschmitt.syncwich.data.settings.SettingsBackupSnapshot
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
@@ -31,10 +31,15 @@ import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 
 const val BACKUP_FORMAT = "dev.pschmitt.syncwich.backup"
 const val BACKUP_FORMAT_VERSION = 1
@@ -69,7 +74,28 @@ data class BackupPayload(
     val settings: SettingsBackupSnapshot,
     val databaseFile: File?,
     val imageDirectory: File?,
+    /** Holds the unpacked files; to be deleted afterwards. */
+    val directory: File,
 )
+
+/** What a restore did with the offline data on this phone. */
+enum class RestoredOfflineData {
+    /** It was replaced with that of the backup. */
+    FromBackup,
+    /** The backup had none that is usable, and this phone's belongs to the same server. */
+    Kept,
+    /** The backup had none that is usable, so there is none now. It has to be loaded again. */
+    Missing,
+}
+
+data class RestoreResult(val manifest: BackupManifest, val offlineData: RestoredOfflineData)
+
+/** Restoring would lose [unsentChanges]; nothing was changed yet. */
+class BackupLosesChangesException(val unsentChanges: UnsentChanges) :
+    Exception("Changes on this phone haven't been sent yet")
+
+internal fun newerBackup() =
+    BackupFormatException("This backup was created by a newer Syncwich version")
 
 class BackupFormatException(message: String) : Exception(message)
 
@@ -160,7 +186,9 @@ class BackupManager
 @Inject
 constructor(
     private val settingsRepository: SettingsRepository,
-    private val database: AppDatabase,
+    private val cacheDatabase: CacheDatabaseBackup,
+    private val accountRepository: AccountRepository,
+    private val unsentChangesRepository: UnsentChangesRepository,
     private val navigationBarCacheAvailability: NavigationBarCacheAvailability,
     @ApplicationContext private val context: Context,
 ) {
@@ -180,32 +208,95 @@ constructor(
         }
     }
 
-    suspend fun restore(uri: Uri, password: String?): BackupManifest =
+    private val _offlineDataMissing = MutableStateFlow(false)
+
+    /** True after a restore that left no offline data, until [offlineDataNoticed]. */
+    val offlineDataMissing: StateFlow<Boolean> = _offlineDataMissing.asStateFlow()
+
+    fun offlineDataNoticed() {
+        _offlineDataMissing.value = false
+    }
+
+    /**
+     * Checks the whole file first and only then changes something on this phone. An unusable cache
+     * does not stop the rest. With changes that were not sent yet and would be lost, it throws
+     * [BackupLosesChangesException] unless [loseUnsentChanges] is set.
+     */
+    suspend fun restore(
+        uri: Uri,
+        password: String?,
+        loseUnsentChanges: Boolean = false,
+    ): RestoreResult =
         withContext(Dispatchers.IO) {
             val bytes =
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     input.readBytes().also { require(it.size <= MAX_ARCHIVE_BYTES) }
                 } ?: throw IOException("Could not open the selected backup")
             val payload = decodeArchive(BackupCrypto.decode(bytes, password))
-            validate(payload.manifest, payload.settings)
-            if (payload.credentials.serverUrl.isBlank() || payload.credentials.apiToken.isBlank()) {
-                throw BackupFormatException("The backup has no usable Mealie connection")
+            try {
+                validate(payload.manifest, payload.settings)
+                if (
+                    payload.credentials.serverUrl.isBlank() ||
+                        payload.credentials.apiToken.isBlank()
+                ) {
+                    throw BackupFormatException("The backup has no usable Mealie connection")
+                }
+                val usableCache = payload.databaseFile?.takeIf(cacheDatabase::prepare)
+                val sameServer =
+                    settingsRepository.credentials.value.let {
+                        it.isValid &&
+                            it.serverUrl == payload.credentials.serverUrl.trim().trimEnd('/')
+                    }
+                if (!loseUnsentChanges && (usableCache != null || !sameServer)) {
+                    val unsent = unsentChangesRepository.observe().first()
+                    if (unsent.total > 0) throw BackupLosesChangesException(unsent)
+                }
+                // Restoring the settings can replace the screen that asked for it. That must not
+                // leave the restore half done.
+                withContext(NonCancellable) { apply(payload, usableCache, sameServer) }
+            } finally {
+                payload.directory.deleteRecursively()
             }
-            restoreCache(payload)
-            settingsRepository.restoreBackupSettings(payload.settings)
-            if (
-                MealieAuthMethod.fromStorage(payload.credentials.authMethod) ==
-                    MealieAuthMethod.Oidc
-            ) {
-                settingsRepository.saveOidc(
-                    payload.credentials.serverUrl,
-                    payload.credentials.apiToken,
-                )
-            } else {
-                settingsRepository.save(payload.credentials.serverUrl, payload.credentials.apiToken)
-            }
-            payload.manifest
         }
+
+    private suspend fun apply(
+        payload: BackupPayload,
+        usableCache: File?,
+        sameServer: Boolean,
+    ): RestoreResult {
+        val offlineData =
+            when {
+                usableCache != null && cacheDatabase.restoreFrom(usableCache) ->
+                    RestoredOfflineData.FromBackup
+                sameServer -> RestoredOfflineData.Kept
+                else -> RestoredOfflineData.Missing
+            }
+        if (offlineData == RestoredOfflineData.Missing) accountRepository.clearOfflineData()
+        payload.imageDirectory?.let { directory ->
+            // Images are only a cache, and are loaded again when they are missing.
+            try {
+                restoreImages(directory)
+            } catch (error: IOException) {
+                Timber.w(error, "Could not restore the images of the backup")
+            }
+        }
+        _offlineDataMissing.value = offlineData == RestoredOfflineData.Missing
+        settingsRepository.restoreBackupSettings(
+            payload.settings,
+            when (offlineData) {
+                RestoredOfflineData.FromBackup -> RestoredSyncState.FromBackup
+                RestoredOfflineData.Kept -> RestoredSyncState.Unchanged
+                RestoredOfflineData.Missing -> RestoredSyncState.NeverSynced
+            },
+        )
+        val credentials = payload.credentials
+        if (MealieAuthMethod.fromStorage(credentials.authMethod) == MealieAuthMethod.Oidc) {
+            settingsRepository.saveOidc(credentials.serverUrl, credentials.apiToken)
+        } else {
+            settingsRepository.save(credentials.serverUrl, credentials.apiToken)
+        }
+        return RestoreResult(payload.manifest, offlineData)
+    }
 
     suspend fun isEncrypted(uri: Uri): Boolean =
         withContext(Dispatchers.IO) {
@@ -216,14 +307,23 @@ constructor(
         }
 
     private suspend fun createArchive(includeCache: Boolean): ByteArray {
-        if (includeCache) checkpointDatabase()
+        if (!includeCache) return buildArchive(null)
+        val dbCopy = File.createTempFile("syncwich-backup-", ".db", context.cacheDir)
+        try {
+            cacheDatabase.copyTo(dbCopy)
+            return buildArchive(dbCopy)
+        } finally {
+            dbCopy.delete()
+        }
+    }
+
+    private suspend fun buildArchive(dbFile: File?): ByteArray {
         val settings =
             settingsRepository.exportBackupSettings(navigationBarCacheAvailability.state.first())
         val credentials = settingsRepository.credentials.value
-        val dbFile = context.getDatabasePath(DATABASE_NAME).takeIf { includeCache && it.exists() }
         val imageRoot = context.cacheDir.resolve(IMAGE_CACHE_DIRECTORY)
         val imageFiles =
-            if (includeCache) {
+            if (dbFile != null) {
                 imageRoot
                     .walkTopDown()
                     .filter { it.isFile && it.length() <= MAX_ENTRY_BYTES }
@@ -326,6 +426,7 @@ constructor(
                 settings = settings,
                 databaseFile = databaseFile,
                 imageDirectory = imageDirectory,
+                directory = temporaryDirectory,
             )
         } catch (error: BackupFormatException) {
             temporaryDirectory.deleteRecursively()
@@ -354,79 +455,7 @@ constructor(
         if (!isCompatibleApplicationId(manifest.applicationId, BuildConfig.APPLICATION_ID)) {
             throw BackupFormatException("This backup belongs to a different application")
         }
-        if (manifest.includesCache && upgradeStatements(manifest.roomSchemaVersion) == null) {
-            throw BackupFormatException("This backup uses an incompatible cache schema")
-        }
-    }
-
-    private suspend fun restoreCache(payload: BackupPayload) {
-        payload.databaseFile?.let { restoreDatabase(it) }
-        payload.imageDirectory?.let { restoreImages(it) }
-        payload.databaseFile?.parentFile?.deleteRecursively()
-        payload.imageDirectory?.parentFile?.takeIf(File::exists)?.deleteRecursively()
-    }
-
-    private fun checkpointDatabase() {
-        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
-    }
-
-    private fun restoreDatabase(sourceFile: File) {
-        val source =
-            SQLiteDatabase.openDatabase(sourceFile.path, null, SQLiteDatabase.OPEN_READWRITE)
-        try {
-            // An older backup is brought up to date first; this is the unpacked temporary copy.
-            val upgrade =
-                upgradeStatements(source.version)
-                    ?: throw BackupFormatException("This backup uses an incompatible cache schema")
-            upgrade.forEach(source::execSQL)
-            val target = database.openHelper.writableDatabase
-            val tables = applicationTables(source)
-            target.execSQL("PRAGMA foreign_keys=OFF")
-            target.beginTransaction()
-            try {
-                APPLICATION_TABLES.forEach { table -> target.execSQL("DELETE FROM `$table`") }
-                tables.forEach { table -> copyTable(source, target, table) }
-                target.setTransactionSuccessful()
-            } finally {
-                target.endTransaction()
-                target.execSQL("PRAGMA foreign_keys=ON")
-            }
-        } finally {
-            source.close()
-        }
-    }
-
-    private fun applicationTables(source: SQLiteDatabase): List<String> {
-        val available = mutableSetOf<String>()
-        source
-            .rawQuery(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-                null,
-            )
-            .use { cursor -> while (cursor.moveToNext()) available += cursor.getString(0) }
-        if (!available.containsAll(APPLICATION_TABLES)) {
-            throw BackupFormatException("The backup cache is incomplete")
-        }
-        return APPLICATION_TABLES.filter(available::contains)
-    }
-
-    private fun copyTable(source: SQLiteDatabase, target: SupportSQLiteDatabase, table: String) {
-        source.rawQuery("SELECT * FROM `$table`", null).use { cursor ->
-            val columns = cursor.columnNames
-            while (cursor.moveToNext()) {
-                val values = android.content.ContentValues(columns.size)
-                columns.forEachIndexed { index, column ->
-                    when (cursor.getType(index)) {
-                        Cursor.FIELD_TYPE_NULL -> values.putNull(column)
-                        Cursor.FIELD_TYPE_INTEGER -> values.put(column, cursor.getLong(index))
-                        Cursor.FIELD_TYPE_FLOAT -> values.put(column, cursor.getDouble(index))
-                        Cursor.FIELD_TYPE_BLOB -> values.put(column, cursor.getBlob(index))
-                        else -> values.put(column, cursor.getString(index))
-                    }
-                }
-                target.insert(table, SQLiteDatabase.CONFLICT_REPLACE, values)
-            }
-        }
+        if (manifest.roomSchemaVersion > AppDatabase.SCHEMA_VERSION) throw newerBackup()
     }
 
     private fun restoreImages(source: File) {
@@ -469,24 +498,6 @@ constructor(
         const val IMAGE_CACHE_DIRECTORY = "recipe_images"
         const val MAX_ARCHIVE_BYTES = 512L * 1024L * 1024L
         const val MAX_ENTRY_BYTES = 256L * 1024L * 1024L
-        val APPLICATION_TABLES =
-            listOf(
-                "recipe_summaries",
-                "recipe_details",
-                "recipe_actions",
-                "recipe_timeline_events",
-                "recipe_step_progress",
-                "categories",
-                "tags",
-                "cookbooks",
-                "recipe_category_cross_refs",
-                "recipe_tag_cross_refs",
-                "shopping_lists",
-                "shopping_list_items",
-                "meal_plan_entries",
-                "recipe_cookbook_cross_refs",
-                "loaded_content",
-            )
     }
 }
 

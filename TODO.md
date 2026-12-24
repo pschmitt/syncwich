@@ -2480,3 +2480,16 @@ made to a live server.
 - [x] In a list that was never loaded, items can be added offline and the message stays above them
 - [x] Backups with the offline cache can be restored again, also those of database v14 and v15
 - [ ] Use it for favorites, cookbooks, the recipe timeline, and the catalogs too
+
+## SW-154: Backups that hold everything, and a forgiving restore
+
+- [x] A backup with the offline cache contains the newest writes. The checkpoint before the copy never
+      ran, so whatever was still in SQLite's write-ahead log was missing, up to the whole cache.
+      `CacheDatabaseBackup` empties the log, copies inside a write transaction, and fails with a
+      message when that is not possible
+- [x] A backup without a usable cache (all of those above) still restores connection, settings, and
+      images, and says that the offline data is loaded again. Only unreadable files and those of a
+      newer version are refused, before anything on the phone changes
+- [x] Restoring asks first when it would lose changes that are not sent yet
+- [x] The catalogs (foods, tools, units, labels, recipe actions) are part of a restore too
+- [ ] Verify on a device: restore a 1.0.12 backup, and one made by this version

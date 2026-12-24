@@ -28,8 +28,9 @@ constructor(
             val folder =
                 settingsRepository.scheduledBackupFolderUri.first()?.let(Uri::parse)
                     ?: return@withContext Result.failure()
+            var uri: Uri? = null
             try {
-                val uri =
+                uri =
                     DocumentsContract.createDocument(
                         applicationContext.contentResolver,
                         folder,
@@ -41,9 +42,16 @@ constructor(
                     settingsRepository.scheduledBackupPassword(),
                     settingsRepository.backupIncludeCache.first(),
                 )
+                uri = null
                 settingsRepository.recordBackupSuccess()
                 Result.success()
             } catch (error: Exception) {
+                // Not written completely, and the next attempt makes its own.
+                uri?.let {
+                    runCatching {
+                        DocumentsContract.deleteDocument(applicationContext.contentResolver, it)
+                    }
+                }
                 Timber.e(error, "Scheduled Syncwich backup failed")
                 settingsRepository.recordBackupFailure(
                     error.message?.takeIf(String::isNotBlank) ?: "Could not create a backup"

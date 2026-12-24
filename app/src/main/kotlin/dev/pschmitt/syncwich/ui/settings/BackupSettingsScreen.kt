@@ -101,7 +101,7 @@ fun BackupSettingsScreen(
         }
     val restoreLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let(viewModel::restore)
+            uri?.let { viewModel.restore(it) }
         }
     val folderLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -116,6 +116,17 @@ fun BackupSettingsScreen(
                 viewModel.setFolderUri(it)
             }
         }
+
+    (operation as? BackupOperationState.ConfirmRestore)?.let { question ->
+        LeaveServerDialog(
+            prompt = restorePrompt(question.unsentChanges),
+            leaveIcon = Icons.Filled.Restore,
+            onStay = viewModel::consumeOperation,
+            onLeave = {
+                viewModel.restore(question.uri, question.password, loseUnsentChanges = true)
+            },
+        )
+    }
 
     val passwordRequired = operation as? BackupOperationState.PasswordRequired
     if (passwordRequired != null) {
