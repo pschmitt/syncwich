@@ -15,10 +15,9 @@ import dev.pschmitt.syncwich.data.onboarding.PasswordTokenMinter
 import dev.pschmitt.syncwich.data.repository.AccountRepository
 import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
 import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
-import dev.pschmitt.syncwich.data.settings.DEFAULT_SYNC_INTERVAL_HOURS
-import dev.pschmitt.syncwich.data.settings.DEFAULT_SYNC_ON_APP_START
 import dev.pschmitt.syncwich.data.settings.MealieCredentials
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
+import dev.pschmitt.syncwich.data.settings.SyncPreferences
 import dev.pschmitt.syncwich.data.settings.ThemeMode
 import dev.pschmitt.syncwich.sync.SyncScheduler
 import javax.inject.Inject
@@ -120,32 +119,11 @@ constructor(
             false,
         )
 
-    val syncOnlyOnWifi: StateFlow<Boolean> =
-        settingsRepository.syncOnlyOnWifi.stateIn(
+    val syncPreferences: StateFlow<SyncPreferences> =
+        settingsRepository.syncPreferences.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            false,
-        )
-
-    val syncWhileRoaming: StateFlow<Boolean> =
-        settingsRepository.syncWhileRoaming.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            DEFAULT_SYNC_ON_APP_START,
-        )
-
-    val syncIntervalHours: StateFlow<Int> =
-        settingsRepository.syncIntervalHours.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            DEFAULT_SYNC_INTERVAL_HOURS,
-        )
-
-    val syncOnAppStart: StateFlow<Boolean> =
-        settingsRepository.syncOnAppStart.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            true,
+            SyncPreferences(),
         )
 
     /** Shopping-list changes that signing out would lose, because Mealie does not have them yet. */
@@ -174,31 +152,17 @@ constructor(
         viewModelScope.launch { settingsRepository.setIngredientChecklistEnabled(enabled) }
     }
 
-    fun setSyncOnlyOnWifi(enabled: Boolean) {
+    fun setUseMobileData(enabled: Boolean) {
         viewModelScope.launch {
-            settingsRepository.setSyncOnlyOnWifi(enabled)
+            settingsRepository.setUseMobileData(enabled)
             syncScheduler.schedulePeriodic()
         }
     }
 
-    fun setSyncWhileRoaming(enabled: Boolean) {
+    fun setKeepPhotos(enabled: Boolean) {
         viewModelScope.launch {
-            settingsRepository.setSyncWhileRoaming(enabled)
-            syncScheduler.schedulePeriodic()
-        }
-    }
-
-    fun setSyncIntervalHours(hours: Int) {
-        viewModelScope.launch {
-            settingsRepository.setSyncIntervalHours(hours)
-            syncScheduler.schedulePeriodic()
-        }
-    }
-
-    fun setSyncOnAppStart(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setSyncOnAppStart(enabled)
-            if (!enabled) syncScheduler.cancelStartup()
+            settingsRepository.setKeepPhotos(enabled)
+            if (enabled) syncScheduler.schedulePhotos() else syncScheduler.cancelPhotos()
         }
     }
 

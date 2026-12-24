@@ -1,5 +1,6 @@
 package dev.pschmitt.syncwich.data.settings
 
+import androidx.datastore.preferences.core.MutablePreferences
 import kotlinx.serialization.Serializable
 
 const val SETTINGS_BACKUP_VERSION = 2
@@ -28,9 +29,6 @@ data class SettingsBackupSnapshot(
     val lastSyncAt: Long? = null,
     val lastSyncError: String? = null,
     val syncOnlyOnWifi: Boolean = false,
-    val syncWhileRoaming: Boolean = true,
-    val syncIntervalHours: Int = DEFAULT_SYNC_INTERVAL_HOURS,
-    val syncOnAppStart: Boolean = DEFAULT_SYNC_ON_APP_START,
     val scheduledBackupEnabled: Boolean = false,
     val scheduledBackupFrequency: String = BackupFrequency.Weekly.storageValue,
     val scheduledBackupFolderUri: String? = null,
@@ -39,3 +37,10 @@ data class SettingsBackupSnapshot(
     val lastBackupAt: Long? = null,
     val lastBackupError: String? = null,
 )
+
+/** Replaces all preferences with those of a v2 backup, which may still use older settings. */
+internal fun SettingsBackupSnapshot.restorePreferencesInto(target: MutablePreferences) {
+    target.clear()
+    preferences.restoreInto(target)
+    migrateSyncSettings(target)
+}

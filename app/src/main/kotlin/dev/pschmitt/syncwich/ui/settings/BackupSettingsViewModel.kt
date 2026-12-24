@@ -66,7 +66,8 @@ constructor(
                 backupScheduler.schedule()
                 // The restored settings (including the sync network policy) are already in
                 // effect at this point, so scheduleStartup()'s WorkManager constraints honor
-                // whatever the restore brought back (e.g. wifi-only sync).
+                // whatever the restore brought back (e.g. mobile data off).
+                syncScheduler.schedulePeriodic()
                 syncScheduler.scheduleStartup()
                 _operation.value =
                     BackupOperationState.Success(

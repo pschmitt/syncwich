@@ -61,10 +61,8 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
         }
         crashReportingController.initialize()
         syncNotifier.start()
-        // Periodic work is independent of the process-start preference. The startup pass is
-        // gated so disabling "Sync on app start" does not generate a surprise network request.
         syncScheduler.schedulePeriodic()
-        syncScheduler.scheduleStartupIfEnabled()
+        syncScheduler.scheduleAppStart()
         backupScheduler.schedule()
     }
 }

@@ -5,10 +5,12 @@ import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import dev.pschmitt.syncwich.data.repository.RecipeRepository
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.data.settings.SyncPreferences
@@ -35,8 +37,6 @@ constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startupJob: Job? = null
-    private val connectedConstraints =
-        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun schedulePeriodic() {
         scope.launch { enqueuePeriodic(settingsRepository.syncPreferences.first()) }
@@ -45,10 +45,10 @@ constructor(
     private fun enqueuePeriodic(preferences: SyncPreferences) {
         val request =
             PeriodicWorkRequestBuilder<SyncWorker>(
-                    preferences.syncIntervalHours.toLong(),
+                    SYNC_INTERVAL_HOURS,
                     TimeUnit.HOURS,
                 )
-                .setConstraints(syncConstraints(preferences))
+                .setConstraints(syncConstraints(preferences, userRequested = false))
                 .setBackoffCriteria(
                     BackoffPolicy.EXPONENTIAL,
                     BACKOFF_DELAY_MINUTES,
@@ -69,90 +69,92 @@ constructor(
     fun scheduleStartup() {
         startupJob?.cancel()
         startupJob = scope.launch {
-            enqueueNow(syncConstraints(settingsRepository.syncPreferences.first()))
+            enqueueNow(settingsRepository.syncPreferences.first(), userRequested = false)
         }
     }
 
-    /** Enqueues the automatic process-start pass only when the user has enabled it. */
-    fun scheduleStartupIfEnabled() {
+    /** Enqueues the automatic process-start pass. */
+    fun scheduleAppStart() {
         startupJob?.cancel()
         startupJob = scope.launch {
-            if (settingsRepository.syncOnAppStart.first()) {
-                val hasCachedData =
-                    recipeRepository.observeRecipes().first().isNotEmpty() ||
-                        settingsRepository.initialSyncCompleted.first()
-                delay(startupSyncDelayMillis(hasCachedData))
-                enqueueStartup(settingsRepository.syncPreferences.first())
-            } else {
-                workManager.cancelUniqueWork(STARTUP_WORK_NAME)
-            }
+            val hasCachedData =
+                recipeRepository.observeRecipes().first().isNotEmpty() ||
+                    settingsRepository.initialSyncCompleted.first()
+            delay(startupSyncDelayMillis(hasCachedData))
+            workManager.enqueueUniqueWork(
+                STARTUP_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                syncRequest(settingsRepository.syncPreferences.first(), userRequested = false),
+            )
         }
     }
 
     /**
      * Refreshes a cache that went stale while the app stayed in memory. The process-start pass does
      * not cover that, because Android can keep the process for days. Does nothing while that pass
-     * is still being prepared or when the user turned off syncing on app start.
+     * is still being prepared.
      */
     fun syncIfStale() {
         if (startupJob?.isActive == true) return
         startupJob = scope.launch {
             if (!settingsRepository.isConfigured) return@launch
-            if (!settingsRepository.syncOnAppStart.first()) return@launch
             if (!isStaleOnReturn(settingsRepository.lastSyncAt.first(), System.currentTimeMillis()))
                 return@launch
-            enqueueNow(syncConstraints(settingsRepository.syncPreferences.first()))
+            enqueueNow(settingsRepository.syncPreferences.first(), userRequested = false)
         }
     }
 
-    private fun enqueueStartup(preferences: SyncPreferences) =
-        enqueueOneOff(syncConstraints(preferences), ExistingWorkPolicy.KEEP)
-
     /** Starts now, even when an earlier attempt still waits for its retry delay. */
-    private suspend fun enqueueNow(constraints: Constraints) {
+    private suspend fun enqueueNow(preferences: SyncPreferences, userRequested: Boolean) {
         val current =
             workManager.getWorkInfosForUniqueWorkFlow(STARTUP_WORK_NAME).first().map { it.state }
-        enqueueOneOff(constraints, immediateSyncPolicy(current))
-    }
-
-    private fun enqueueOneOff(constraints: Constraints, policy: ExistingWorkPolicy) {
-        val request =
-            OneTimeWorkRequestBuilder<SyncWorker>()
-                .setConstraints(constraints)
-                .setBackoffCriteria(
-                    BackoffPolicy.EXPONENTIAL,
-                    BACKOFF_DELAY_MINUTES,
-                    TimeUnit.MINUTES,
-                )
-                .build()
-        workManager.enqueueUniqueWork(STARTUP_WORK_NAME, policy, request)
-    }
-
-    /**
-     * Sends queued shopping-list changes as soon as there is a connection. A new request replaces a
-     * waiting or running one, so a fresh change is never stuck behind a retry delay; interrupting a
-     * pass is safe because the queue recognizes what already arrived.
-     */
-    fun sendShoppingChanges() {
-        val request =
-            OneTimeWorkRequestBuilder<ShoppingPushWorker>()
-                .setConstraints(connectedConstraints)
-                .setBackoffCriteria(
-                    BackoffPolicy.EXPONENTIAL,
-                    PUSH_BACKOFF_DELAY_SECONDS,
-                    TimeUnit.SECONDS,
-                )
-                .build()
         workManager.enqueueUniqueWork(
-            SHOPPING_PUSH_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            request,
+            STARTUP_WORK_NAME,
+            immediateSyncPolicy(current),
+            syncRequest(preferences, userRequested),
         )
     }
 
-    /** Queues the non-blocking full pass for an explicit refresh. */
+    /**
+     * Sends queued shopping-list changes as soon as the network settings allow it. A new request
+     * replaces a waiting or running one, so a fresh change is never stuck behind a retry delay;
+     * interrupting a pass is safe because the queue recognizes what already arrived.
+     */
+    fun sendShoppingChanges() {
+        scope.launch {
+            workManager.enqueueUniqueWork(
+                SHOPPING_PUSH_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                shoppingPushRequest(settingsRepository.syncPreferences.first()),
+            )
+        }
+    }
+
+    /**
+     * Queues the full pass for an explicit refresh. It may use mobile data even when that is off
+     * for automatic syncs; photos still wait for Wi-Fi.
+     */
     fun syncAll() {
-        scheduleStartup()
+        startupJob?.cancel()
+        startupJob = scope.launch {
+            enqueueNow(settingsRepository.syncPreferences.first(), userRequested = true)
+        }
+    }
+
+    /**
+     * Fetches the photos of what is cached now as soon as there is an unmetered network. Replacing
+     * a running pass loses nothing: the new one skips what is already stored.
+     */
+    fun schedulePhotos() {
+        workManager.enqueueUniqueWork(
+            PHOTOS_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            photosRequest(),
+        )
+    }
+
+    fun cancelPhotos() {
+        workManager.cancelUniqueWork(PHOTOS_WORK_NAME)
     }
 
     /** Removes a queued startup pass when the first sync is being run in the foreground. */
@@ -162,20 +164,13 @@ constructor(
         workManager.cancelUniqueWork(STARTUP_WORK_NAME)
     }
 
-    private fun syncConstraints(preferences: SyncPreferences): Constraints =
-        Constraints.Builder()
-            .setRequiredNetworkType(
-                SyncNetworkPolicy.requiredNetworkType(
-                    syncOnlyOnWifi = preferences.syncOnlyOnWifi,
-                    syncWhileRoaming = preferences.syncWhileRoaming,
-                )
-            )
-            .build()
-
     companion object {
         const val PERIODIC_WORK_NAME = "syncwich_periodic_sync"
         const val STARTUP_WORK_NAME = "syncwich_startup_sync"
         const val SHOPPING_PUSH_WORK_NAME = "syncwich_shopping_push"
+        const val PHOTOS_WORK_NAME = "syncwich_photos_sync"
+        const val KEY_USER_REQUESTED = "user_requested"
+        const val SYNC_INTERVAL_HOURS = 6L
         const val PUSH_BACKOFF_DELAY_SECONDS = 30L
         const val BACKOFF_DELAY_MINUTES = 15L
         const val STARTUP_SYNC_DELAY_MILLIS = 2_000L
@@ -197,3 +192,36 @@ internal fun isStaleOnReturn(lastSyncAt: Long?, nowMillis: Long): Boolean =
  */
 internal fun immediateSyncPolicy(current: List<WorkInfo.State>): ExistingWorkPolicy =
     if (WorkInfo.State.RUNNING in current) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+
+internal fun syncRequest(preferences: SyncPreferences, userRequested: Boolean): OneTimeWorkRequest =
+    OneTimeWorkRequestBuilder<SyncWorker>()
+        .setConstraints(syncConstraints(preferences, userRequested))
+        .setInputData(workDataOf(SyncScheduler.KEY_USER_REQUESTED to userRequested))
+        .setBackoffCriteria(
+            BackoffPolicy.EXPONENTIAL,
+            SyncScheduler.BACKOFF_DELAY_MINUTES,
+            TimeUnit.MINUTES,
+        )
+        .build()
+
+internal fun shoppingPushRequest(preferences: SyncPreferences): OneTimeWorkRequest =
+    OneTimeWorkRequestBuilder<ShoppingPushWorker>()
+        .setConstraints(syncConstraints(preferences, userRequested = false))
+        .setBackoffCriteria(
+            BackoffPolicy.EXPONENTIAL,
+            SyncScheduler.PUSH_BACKOFF_DELAY_SECONDS,
+            TimeUnit.SECONDS,
+        )
+        .build()
+
+internal fun photosRequest(): OneTimeWorkRequest =
+    OneTimeWorkRequestBuilder<PhotoSyncWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+        .build()
+
+private fun syncConstraints(preferences: SyncPreferences, userRequested: Boolean): Constraints =
+    Constraints.Builder()
+        .setRequiredNetworkType(
+            SyncNetworkPolicy.requiredNetworkType(preferences.useMobileData, userRequested)
+        )
+        .build()

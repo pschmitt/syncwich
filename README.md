@@ -29,9 +29,13 @@ Syncwich is an independent Mealie client. It is still under active development; 
 - Import recipes from URLs and open shared Mealie URLs/assets in Syncwich
 - Meal plan calendar and shopping lists
 - Add, tick, and remove shopping items without a connection: new ones are marked "Waiting to sync"
-  and are sent as soon as you are online again
+  and are sent as soon as you are online again (on Wi-Fi, or when you open or refresh the list, if
+  mobile data is off)
+- Two sync switches: "Use mobile data" and "Keep photos on this phone". Syncwich syncs every 6 hours
+  and when you open it, never in the background while roaming. Photos wait for Wi-Fi; pulling to
+  refresh loads everything else even when mobile data is off
 - Cookbooks and their recipe collections
-- Customizable navigation bar, light/dark/automatic themes, font size, and sync policy
+- Customizable navigation bar, light/dark/automatic themes, and font size
 - Optional encrypted backups with password and schedule support
 - Full Material You theming (dynamic, wallpaper-derived color on Android 12+)
 - Cached content remains fully usable offline once synced - a network call is only ever a

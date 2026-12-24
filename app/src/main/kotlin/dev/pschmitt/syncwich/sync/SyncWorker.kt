@@ -24,22 +24,21 @@ import dev.pschmitt.syncwich.data.settings.MealieAuthMethod
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import timber.log.Timber
 
 /**
  * Refreshes the offline recipe cache in the background: recipe list, category/tag/food/tool/unit/
  * label/recipe-action dictionaries, cookbooks (plus each cookbook's matching recipes), the shopping
- * lists with their items, favorites and ratings, a rolling meal-plan window, and best-effort image
- * prefetching from the existing Room cache. Never wipes or blocks what's already cached on
+ * lists with their items, favorites and ratings, and a rolling meal-plan window. Photos follow in
+ * [PhotoSyncWorker], which waits for Wi-Fi. Never wipes or blocks what's already cached on
  * failure - each repository's own `refresh*` function already logs and swallows its own errors (see
  * [RecipeRepository.refreshRecipes]'s kdoc), so a bad run here only means "still showing what's
  * last cached", never a blank screen.
  *
  * Deliberately does *not* bulk-fetch every recipe's full detail - that's comparatively expensive
  * (one request per recipe) and detail is instead refreshed lazily by
- * [RecipeRepository.refreshRecipeDetail] whenever a recipe is actually opened. Image prefetching
- * does not change that: it only examines detail JSON that is already cached.
+ * [RecipeRepository.refreshRecipeDetail] whenever a recipe is actually opened.
  */
 @HiltWorker
 class SyncWorker
@@ -62,13 +61,16 @@ constructor(
     private val mealPlanRepository: MealPlanRepository,
     private val oidcAuthClient: OidcAuthClient,
     private val settingsRepository: SettingsRepository,
-    private val recipeImagePrefetcher: RecipeImagePrefetcher,
+    private val syncScheduler: SyncScheduler,
+    private val networkMeter: NetworkMeter,
     private val syncNotifier: SyncNotifier,
     private val syncStatusRepository: SyncStatusRepository,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         if (!settingsRepository.isConfigured) return Result.success()
+        val userRequested = inputData.getBoolean(SyncScheduler.KEY_USER_REQUESTED, false)
+        if (!mayUseCurrentNetwork(userRequested)) return Result.retry()
         syncNotifier.notifySyncStarted()
 
         // Covers the current week plus the next two, matching how far a user is likely to page
@@ -128,15 +130,7 @@ constructor(
                 )
                 .mapNotNull { it.exceptionOrNull() }
 
-        try {
-            recipeImagePrefetcher.prefetchCachedRecipeImages(
-                settingsRepository.credentials.value.serverUrl
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Exception) {
-            Timber.w(failure, "Recipe image prefetch pass failed")
-        }
+        if (settingsRepository.syncPreferences.first().keepPhotos) syncScheduler.schedulePhotos()
 
         return if (failures.isEmpty()) {
             settingsRepository.recordSyncSuccess()
@@ -147,7 +141,10 @@ constructor(
             val message = syncFailureMessage(failures)
             settingsRepository.recordSyncFailure(message)
             Timber.w(failures.first(), "Sync completed with ${failures.size} failure(s): $message")
-            if (runAttemptCount < MAX_RETRY_ATTEMPTS && isWorthRetrying(failures)) {
+            // A refresh the user asked for may use mobile data once; repeating it is up to the
+            // automatic syncs, which follow the setting.
+            val mayRepeat = mayUseCurrentNetwork(userRequested = false)
+            if (mayRepeat && runAttemptCount < MAX_RETRY_ATTEMPTS && isWorthRetrying(failures)) {
                 syncNotifier.notifySyncRetry(runAttemptCount + 1)
                 Result.retry()
             } else {
@@ -157,6 +154,13 @@ constructor(
             }
         }
     }
+
+    private suspend fun mayUseCurrentNetwork(userRequested: Boolean): Boolean =
+        SyncNetworkPolicy.mayUseNetwork(
+            useMobileData = settingsRepository.syncPreferences.first().useMobileData,
+            isUnmetered = networkMeter.isUnmetered(),
+            userRequested = userRequested,
+        )
 
     private suspend fun refreshOidcSession(): kotlin.Result<Unit> {
         val credentials = settingsRepository.credentials.value

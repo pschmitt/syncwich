@@ -37,11 +37,14 @@ class SettingsBackupSnapshotTest {
 
         val restored =
             json.decodeFromString<SettingsBackupSnapshot>(
-                "{\"developerMode\":true,\"scheduledBackupPassword\":\"old\"}"
+                "{\"developerMode\":true,\"scheduledBackupPassword\":\"old\"," +
+                    "\"syncOnlyOnWifi\":true,\"syncWhileRoaming\":true," +
+                    "\"syncIntervalHours\":12,\"syncOnAppStart\":false}"
             )
 
         assertEquals(1, restored.settingsVersion)
         assertEquals(true, restored.developerMode)
         assertEquals("old", restored.scheduledBackupPassword)
+        assertEquals(true, restored.syncOnlyOnWifi)
     }
 }

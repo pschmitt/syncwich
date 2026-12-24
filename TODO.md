@@ -2449,5 +2449,16 @@ made to a live server.
 - [x] Background sync brings in favorites and ratings changed elsewhere
 - [x] Sync errors are readable, and a rejected sign-in asks for a new one instead of retrying
 - [x] Opening a recipe no longer makes the next sync download it again
-- [ ] Decide whether pulling to refresh may use mobile data while "Wi-Fi only" is on (it waits for
-      Wi-Fi today)
+- [x] Decide whether pulling to refresh may use mobile data while "Wi-Fi only" is on: yes, for text
+      (SW-151)
+
+## SW-151: Two sync switches instead of four
+
+- [x] Sync settings are now "Use mobile data" and "Keep photos on this phone". Fixed instead: every 6
+      hours, on every app start, no queued work while roaming
+- [x] Photos are stored by `PhotoSyncWorker`, which only runs on an unmetered network
+- [x] Pulling to refresh may use mobile data even when it is off, for everything except photos
+- [x] Update: "Sync only on Wi-Fi" becomes "Use mobile data" off (`SyncSettingsMigration`). Backups
+      with the old settings are read the same way
+- [x] Signing out, or switching to another server, warns when shopping-list changes are not sent yet
+- [ ] Verify on a device: a pull on mobile data, photos catching up on Wi-Fi, and the warning

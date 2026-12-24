@@ -3,7 +3,6 @@ package dev.pschmitt.syncwich.data.settings
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,7 +18,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.syncwichDataStore by preferencesDataStore(name = "syncwich_prefs")
+private val Context.syncwichDataStore by
+    preferencesDataStore(
+        name = "syncwich_prefs",
+        produceMigrations = { listOf(SyncSettingsMigration) },
+    )
 
 /** The user's Mealie connection. Both fields must be non-blank for the app to be usable. */
 enum class MealieAuthMethod(val storageValue: String) {
@@ -95,28 +98,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     val lastSyncError: Flow<String?> =
         context.syncwichDataStore.data.map { it[KEY_LAST_SYNC_ERROR] }
 
-    /** Preferences used for background work; manual refreshes remain unrestricted. */
     val syncPreferences: Flow<SyncPreferences> =
-        context.syncwichDataStore.data.map { prefs ->
-            SyncPreferences(
-                syncOnlyOnWifi = prefs[KEY_SYNC_ONLY_ON_WIFI] ?: false,
-                syncWhileRoaming = prefs[KEY_SYNC_WHILE_ROAMING] ?: true,
-                syncIntervalHours =
-                    sanitizeSyncIntervalHours(
-                        prefs[KEY_SYNC_INTERVAL_HOURS] ?: DEFAULT_SYNC_INTERVAL_HOURS
-                    ),
-            )
-        }
-
-    val syncOnlyOnWifi: Flow<Boolean> = syncPreferences.map { it.syncOnlyOnWifi }
-    val syncWhileRoaming: Flow<Boolean> = syncPreferences.map { it.syncWhileRoaming }
-    val syncIntervalHours: Flow<Int> = syncPreferences.map { it.syncIntervalHours }
-
-    /** Whether a new app process should enqueue an immediate background sync. */
-    val syncOnAppStart: Flow<Boolean> =
-        context.syncwichDataStore.data.map {
-            it[KEY_SYNC_ON_APP_START] ?: DEFAULT_SYNC_ON_APP_START
-        }
+        context.syncwichDataStore.data.map { it.toSyncPreferences() }
 
     /** The user's preferred order, with unknown or missing keys resolved by the caller. */
     override val navigationBarOrder: Flow<List<String>> =
@@ -219,22 +202,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         }
     }
 
-    suspend fun setSyncOnlyOnWifi(enabled: Boolean) {
-        context.syncwichDataStore.edit { prefs -> prefs[KEY_SYNC_ONLY_ON_WIFI] = enabled }
+    suspend fun setUseMobileData(enabled: Boolean) {
+        context.syncwichDataStore.edit { prefs -> prefs[KEY_USE_MOBILE_DATA] = enabled }
     }
 
-    suspend fun setSyncWhileRoaming(enabled: Boolean) {
-        context.syncwichDataStore.edit { prefs -> prefs[KEY_SYNC_WHILE_ROAMING] = enabled }
-    }
-
-    suspend fun setSyncIntervalHours(hours: Int) {
-        context.syncwichDataStore.edit { prefs ->
-            prefs[KEY_SYNC_INTERVAL_HOURS] = sanitizeSyncIntervalHours(hours)
-        }
-    }
-
-    suspend fun setSyncOnAppStart(enabled: Boolean) {
-        context.syncwichDataStore.edit { prefs -> prefs[KEY_SYNC_ON_APP_START] = enabled }
+    suspend fun setKeepPhotos(enabled: Boolean) {
+        context.syncwichDataStore.edit { prefs -> prefs[KEY_KEEP_PHOTOS] = enabled }
     }
 
     suspend fun saveNavigationBarOrder(order: List<String>) {
@@ -358,8 +331,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun restoreBackupSettings(snapshot: SettingsBackupSnapshot) {
         if (snapshot.settingsVersion >= SETTINGS_BACKUP_VERSION) {
             context.syncwichDataStore.edit { dataStorePreferences ->
-                dataStorePreferences.clear()
-                snapshot.preferences.restoreInto(dataStorePreferences)
+                snapshot.restorePreferencesInto(dataStorePreferences)
                 if (snapshot.navigationBarVisibleItems.isNotEmpty()) {
                     val restored = snapshot.restoredNavigationBarVisibility()
                     dataStorePreferences[KEY_NAV_BAR_HIDDEN_ITEMS] =
@@ -392,10 +364,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 ?: prefs.remove(KEY_LAST_SYNC_AT)
             snapshot.lastSyncError?.let { prefs[KEY_LAST_SYNC_ERROR] = it }
                 ?: prefs.remove(KEY_LAST_SYNC_ERROR)
-            prefs[KEY_SYNC_ONLY_ON_WIFI] = snapshot.syncOnlyOnWifi
-            prefs[KEY_SYNC_WHILE_ROAMING] = snapshot.syncWhileRoaming
-            prefs[KEY_SYNC_INTERVAL_HOURS] = sanitizeSyncIntervalHours(snapshot.syncIntervalHours)
-            prefs[KEY_SYNC_ON_APP_START] = snapshot.syncOnAppStart
+            prefs[KEY_USE_MOBILE_DATA] = !snapshot.syncOnlyOnWifi
             prefs[KEY_BACKUP_ENABLED] = snapshot.scheduledBackupEnabled
             prefs[KEY_BACKUP_FREQUENCY] =
                 BackupFrequency.fromStorage(snapshot.scheduledBackupFrequency).storageValue
@@ -456,10 +425,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val KEY_INITIAL_SYNC_COMPLETED = booleanPreferencesKey("initial_sync_completed")
         val KEY_LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val KEY_LAST_SYNC_ERROR = stringPreferencesKey("last_sync_error")
-        val KEY_SYNC_ONLY_ON_WIFI = booleanPreferencesKey("sync_only_on_wifi")
-        val KEY_SYNC_WHILE_ROAMING = booleanPreferencesKey("sync_while_roaming")
-        val KEY_SYNC_INTERVAL_HOURS = intPreferencesKey("sync_interval_hours")
-        val KEY_SYNC_ON_APP_START = booleanPreferencesKey("sync_on_app_start")
         val KEY_BACKUP_ENABLED = booleanPreferencesKey("scheduled_backup_enabled")
         val KEY_BACKUP_FREQUENCY = stringPreferencesKey("scheduled_backup_frequency")
         val KEY_BACKUP_FOLDER_URI = stringPreferencesKey("scheduled_backup_folder_uri")
