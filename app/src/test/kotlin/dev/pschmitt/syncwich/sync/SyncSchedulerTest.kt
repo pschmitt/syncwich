@@ -2,6 +2,8 @@ package dev.pschmitt.syncwich.sync
 
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkInfo
+import dev.pschmitt.syncwich.data.settings.SyncPreferences
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,5 +42,26 @@ class SyncSchedulerTest {
         assertTrue(isStaleOnReturn(now - SyncScheduler.STALE_ON_RETURN_MILLIS, now))
         assertFalse(isStaleOnReturn(now - 1_000, now))
         assertFalse(isStaleOnReturn(null, now))
+    }
+
+    @Test
+    fun `only a queued refresh by the user counts as waiting`() {
+        fun work(state: WorkInfo.State, userRequested: Boolean) =
+            WorkInfo(
+                UUID.randomUUID(),
+                state,
+                syncRequest(SyncPreferences(), userRequested).tags,
+            )
+
+        assertTrue(work(WorkInfo.State.ENQUEUED, userRequested = true).isWaitingRefresh())
+        assertFalse(work(WorkInfo.State.RUNNING, userRequested = true).isWaitingRefresh())
+        assertFalse(work(WorkInfo.State.ENQUEUED, userRequested = false).isWaitingRefresh())
+    }
+
+    @Test
+    fun `without a network the state is offline, whatever it says about roaming`() {
+        assertEquals(NetworkState.OFFLINE, networkState(isOnline = false, isRoaming = true))
+        assertEquals(NetworkState.ROAMING, networkState(isOnline = true, isRoaming = true))
+        assertEquals(NetworkState.CONNECTED, networkState(isOnline = true, isRoaming = false))
     }
 }

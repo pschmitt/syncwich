@@ -106,11 +106,15 @@ constructor(
 
     /** Starts now, even when an earlier attempt still waits for its retry delay. */
     private suspend fun enqueueNow(preferences: SyncPreferences, userRequested: Boolean) {
-        val current =
-            workManager.getWorkInfosForUniqueWorkFlow(STARTUP_WORK_NAME).first().map { it.state }
+        val current = workManager.getWorkInfosForUniqueWorkFlow(STARTUP_WORK_NAME).first()
+        // A refresh that waits for its first try may use more networks than an automatic sync, and
+        // Home tells the user about it. Do not take it away.
+        if (!userRequested && current.any { it.isWaitingRefresh() && it.runAttemptCount == 0 }) {
+            return
+        }
         workManager.enqueueUniqueWork(
             STARTUP_WORK_NAME,
-            immediateSyncPolicy(current),
+            immediateSyncPolicy(current.map { it.state }),
             syncRequest(preferences, userRequested),
         )
     }
@@ -170,6 +174,7 @@ constructor(
         const val SHOPPING_PUSH_WORK_NAME = "syncwich_shopping_push"
         const val PHOTOS_WORK_NAME = "syncwich_photos_sync"
         const val KEY_USER_REQUESTED = "user_requested"
+        const val TAG_USER_REQUESTED = "syncwich_user_requested"
         const val SYNC_INTERVAL_HOURS = 6L
         const val PUSH_BACKOFF_DELAY_SECONDS = 30L
         const val BACKOFF_DELAY_MINUTES = 15L
@@ -193,10 +198,15 @@ internal fun isStaleOnReturn(lastSyncAt: Long?, nowMillis: Long): Boolean =
 internal fun immediateSyncPolicy(current: List<WorkInfo.State>): ExistingWorkPolicy =
     if (WorkInfo.State.RUNNING in current) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
 
+/** Whether this is a refresh the user asked for that is queued but not running. */
+internal fun WorkInfo.isWaitingRefresh(): Boolean =
+    state == WorkInfo.State.ENQUEUED && SyncScheduler.TAG_USER_REQUESTED in tags
+
 internal fun syncRequest(preferences: SyncPreferences, userRequested: Boolean): OneTimeWorkRequest =
     OneTimeWorkRequestBuilder<SyncWorker>()
         .setConstraints(syncConstraints(preferences, userRequested))
         .setInputData(workDataOf(SyncScheduler.KEY_USER_REQUESTED to userRequested))
+        .apply { if (userRequested) addTag(SyncScheduler.TAG_USER_REQUESTED) }
         .setBackoffCriteria(
             BackoffPolicy.EXPONENTIAL,
             SyncScheduler.BACKOFF_DELAY_MINUTES,

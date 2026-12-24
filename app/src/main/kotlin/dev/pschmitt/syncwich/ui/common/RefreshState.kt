@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -42,7 +45,7 @@ fun RefreshErrorBanner(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-                androidx.compose.material3.Icon(
+                Icon(
                     imageVector = Icons.Filled.CloudOff,
                     contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp),
@@ -50,6 +53,28 @@ fun RefreshErrorBanner(
                 Text(text = errorMessage, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}
+
+/** For a refresh that will still happen, so it does not look like an error. */
+@Composable
+fun RefreshWaitingBanner(message: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Schedule,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+            Text(text = message, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -53,6 +54,13 @@ constructor(
         ) { periodic, startup ->
             (periodic + startup).any { it.state == WorkInfo.State.RUNNING }
         }
+
+    /** Whether a refresh the user asked for is queued but cannot run yet. */
+    val isRefreshWaiting: Flow<Boolean> =
+        workManager
+            .getWorkInfosForUniqueWorkFlow(SyncScheduler.STARTUP_WORK_NAME)
+            .map { work -> work.any { it.isWaitingRefresh() } }
+            .distinctUntilChanged()
 
     private val currentMessage = MutableStateFlow<String?>(null)
     private val hasCachedRecipes = recipeRepository.observeRecipes().map { it.isNotEmpty() }

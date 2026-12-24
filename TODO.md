@@ -2462,3 +2462,12 @@ made to a live server.
       with the old settings are read the same way
 - [x] Signing out, or switching to another server, warns when shopping-list changes are not sent yet
 - [ ] Verify on a device: a pull on mobile data, photos catching up on Wi-Fi, and the warning
+
+## SW-152: Name everything unsent, and a visible result for every pull
+
+- [x] The sign-out and server-switch warning counts shopping changes, favorites, ratings, and "I made
+      this" entries (`UnsentChangesRepository`; add new kinds of queued writes there)
+- [x] A pull on Home that has to wait says why: offline, roaming, or not started by Android yet. The
+      message follows the network and goes away when the sync starts
+- [x] A pull that joined an automatic sync asks again when that one is stopped before it finished
+- [ ] Verify the messages on a device (airplane mode, roaming)

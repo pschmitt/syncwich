@@ -52,6 +52,7 @@ import dev.pschmitt.syncwich.data.db.entity.RecipeSummaryEntity
 import dev.pschmitt.syncwich.ui.common.NavigationTitle
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
+import dev.pschmitt.syncwich.ui.common.RefreshWaitingBanner
 import dev.pschmitt.syncwich.ui.navigation.TopLevelDestination
 import dev.pschmitt.syncwich.ui.recipes.formatRating
 
@@ -96,6 +97,9 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 item { HomeSyncStatusCard(status = uiState.syncStatus) }
+                uiState.waitingMessage?.let { message ->
+                    item { RefreshWaitingBanner(message) }
+                }
                 item {
                     RefreshErrorBanner(
                         errorMessage = uiState.refreshState.errorMessage,
