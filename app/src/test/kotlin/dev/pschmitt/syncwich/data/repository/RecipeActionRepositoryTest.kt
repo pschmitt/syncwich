@@ -128,7 +128,7 @@ class RecipeActionRepositoryTest {
             .setRating("recipe-1", "toast", 6)
     }
 
-    private class FakeRecipeActionDao(seed: RecipeActionEntity? = null) : RecipeActionDao {
+    internal class FakeRecipeActionDao(seed: RecipeActionEntity? = null) : RecipeActionDao {
         private val state = MutableStateFlow(seed?.let { mapOf(it.recipeId to it) } ?: emptyMap())
 
         override fun observe(recipeId: String): Flow<RecipeActionEntity?> = state.map {
@@ -145,6 +145,14 @@ class RecipeActionRepositoryTest {
 
         override suspend fun getPending(): List<RecipeActionEntity> =
             state.value.values.filter { it.favoritePending || it.ratingPending }
+
+        override fun observeUnsentFavoriteCount(): Flow<Int> = state.map { actions ->
+            actions.values.count { it.favoritePending }
+        }
+
+        override fun observeUnsentRatingCount(): Flow<Int> = state.map { actions ->
+            actions.values.count { it.ratingPending }
+        }
 
         override suspend fun upsert(action: RecipeActionEntity) {
             state.value = state.value + (action.recipeId to action)

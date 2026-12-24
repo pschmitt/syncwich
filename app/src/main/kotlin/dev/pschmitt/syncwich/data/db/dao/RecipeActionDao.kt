@@ -26,6 +26,12 @@ interface RecipeActionDao {
     )
     suspend fun getPending(): List<RecipeActionEntity>
 
+    @Query("SELECT COUNT(*) FROM recipe_actions WHERE favoritePending = 1")
+    fun observeUnsentFavoriteCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM recipe_actions WHERE ratingPending = 1")
+    fun observeUnsentRatingCount(): Flow<Int>
+
     @Upsert suspend fun upsert(action: RecipeActionEntity)
 
     @Upsert suspend fun upsertAll(actions: List<RecipeActionEntity>)

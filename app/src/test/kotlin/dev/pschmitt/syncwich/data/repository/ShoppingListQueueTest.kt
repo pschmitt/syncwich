@@ -120,16 +120,16 @@ class ShoppingListQueueTest {
     fun `changes count as unsent until the server has them`() = runTest {
         server.items += ShoppingListItemDto("bread", LIST, "Bread", "Bread")
         repository.refreshListDetail(LIST)
-        assertEquals(0, repository.observeUnsentChangeCount().first())
+        assertEquals(0, dao.observeUnsentCount().first())
 
         repository.addItem(LIST, "Milk")
         repository.setItemChecked("bread", true)
-        assertEquals(2, repository.observeUnsentChangeCount().first())
+        assertEquals(2, dao.observeUnsentCount().first())
         repository.removeItem("bread")
-        assertEquals(2, repository.observeUnsentChangeCount().first())
+        assertEquals(2, dao.observeUnsentCount().first())
 
         assertTrue(repository.syncPendingChanges().isSuccess)
-        assertEquals(0, repository.observeUnsentChangeCount().first())
+        assertEquals(0, dao.observeUnsentCount().first())
     }
 
     @Test

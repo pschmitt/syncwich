@@ -45,7 +45,7 @@ fun ServerSettingsScreen(
     val credentials by viewModel.credentials.collectAsStateWithLifecycle()
     val isSigningOut by viewModel.isSigningOut.collectAsStateWithLifecycle()
     val credentialsTestState by viewModel.credentialsTestState.collectAsStateWithLifecycle()
-    val unsentShoppingChanges by viewModel.unsentShoppingChanges.collectAsStateWithLifecycle()
+    val unsentChanges by viewModel.unsentChanges.collectAsStateWithLifecycle()
     var showSignOutConfirmation by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -110,7 +110,7 @@ fun ServerSettingsScreen(
 
     if (showSignOutConfirmation) {
         LeaveServerDialog(
-            prompt = signOutPrompt(unsentShoppingChanges),
+            prompt = signOutPrompt(unsentChanges),
             leaveIcon = Icons.AutoMirrored.Filled.Logout,
             onStay = { showSignOutConfirmation = false },
             onLeave = {

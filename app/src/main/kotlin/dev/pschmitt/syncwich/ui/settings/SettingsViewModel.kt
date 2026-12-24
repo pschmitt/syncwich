@@ -13,7 +13,8 @@ import dev.pschmitt.syncwich.data.onboarding.OnboardingValidationException
 import dev.pschmitt.syncwich.data.onboarding.OnboardingValidator
 import dev.pschmitt.syncwich.data.onboarding.PasswordTokenMinter
 import dev.pschmitt.syncwich.data.repository.AccountRepository
-import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
+import dev.pschmitt.syncwich.data.repository.UnsentChangesRepository
 import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
 import dev.pschmitt.syncwich.data.settings.MealieCredentials
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
@@ -38,7 +39,7 @@ sealed interface ConnectionUpdateState {
     data object Saved : ConnectionUpdateState
 
     /** The new server works, but switching to it loses changes the old one does not have yet. */
-    data class ConfirmServerSwitch(val unsentChanges: Int) : ConnectionUpdateState
+    data class ConfirmServerSwitch(val unsentChanges: UnsentChanges) : ConnectionUpdateState
 
     data class Error(val message: String) : ConnectionUpdateState
 }
@@ -59,7 +60,7 @@ class SettingsViewModel
 constructor(
     private val settingsRepository: SettingsRepository,
     private val accountRepository: AccountRepository,
-    private val shoppingListRepository: ShoppingListRepository,
+    private val unsentChangesRepository: UnsentChangesRepository,
     private val validator: OnboardingValidator,
     private val passwordTokenMinter: PasswordTokenMinter,
     private val oidcAuthClient: OidcAuthClient,
@@ -126,11 +127,15 @@ constructor(
             SyncPreferences(),
         )
 
-    /** Shopping-list changes that signing out would lose, because Mealie does not have them yet. */
-    val unsentShoppingChanges: StateFlow<Int> =
-        shoppingListRepository
-            .observeUnsentChangeCount()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
+    /** What signing out would lose, because Mealie does not have it yet. */
+    val unsentChanges: StateFlow<UnsentChanges> =
+        unsentChangesRepository
+            .observe()
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                UnsentChanges(),
+            )
 
     fun saveNavigationBarOrder(order: List<String>) {
         viewModelScope.launch { settingsRepository.saveNavigationBarOrder(order) }
@@ -266,8 +271,8 @@ constructor(
         if (currentCredentials.isValid && currentCredentials.serverUrl != normalizedUrl) {
             // A Room cache belongs to one Mealie server. Clear it before switching servers so an
             // offline launch can never present recipes from the previous account as current.
-            val unsentChanges = shoppingListRepository.observeUnsentChangeCount().first()
-            if (unsentChanges > 0) {
+            val unsentChanges = unsentChangesRepository.observe().first()
+            if (unsentChanges.total > 0) {
                 confirmedServerSwitch = {
                     accountRepository.signOut()
                     storeConnection(normalizedUrl, apiToken, oidc)

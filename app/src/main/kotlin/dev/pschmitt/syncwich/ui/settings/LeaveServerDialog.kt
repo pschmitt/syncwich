@@ -12,8 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
 
-/** The wording of a question whose answer may discard shopping-list changes. */
+/** The wording of a question whose answer may discard unsent changes. */
 internal data class LeaveServerPrompt(
     val title: String,
     val text: String,
@@ -23,8 +24,8 @@ internal data class LeaveServerPrompt(
 
 private const val REMOVED_DATA = "Your saved connection and offline recipe cache will be removed."
 
-internal fun signOutPrompt(unsentChanges: Int): LeaveServerPrompt =
-    if (unsentChanges == 0) {
+internal fun signOutPrompt(unsentChanges: UnsentChanges): LeaveServerPrompt =
+    if (unsentChanges.total == 0) {
         LeaveServerPrompt("Sign out?", REMOVED_DATA, stay = "Cancel", leave = "Sign out")
     } else {
         LeaveServerPrompt(
@@ -37,7 +38,7 @@ internal fun signOutPrompt(unsentChanges: Int): LeaveServerPrompt =
         )
     }
 
-internal fun serverSwitchPrompt(unsentChanges: Int): LeaveServerPrompt =
+internal fun serverSwitchPrompt(unsentChanges: UnsentChanges): LeaveServerPrompt =
     LeaveServerPrompt(
         title = "Switch server and lose changes?",
         text =
@@ -47,9 +48,22 @@ internal fun serverSwitchPrompt(unsentChanges: Int): LeaveServerPrompt =
         leave = "Switch and lose them",
     )
 
-private fun unsentChangesText(count: Int): String =
-    if (count == 1) "1 shopping-list change has not been sent to Mealie yet."
-    else "$count shopping-list changes have not been sent to Mealie yet."
+/** For example "3 shopping changes and 1 rating haven't been sent yet." */
+internal fun unsentChangesText(changes: UnsentChanges): String {
+    val kinds =
+        listOf(
+                changes.shopping to ("shopping change" to "shopping changes"),
+                changes.favorites to ("favorite" to "favorites"),
+                changes.ratings to ("rating" to "ratings"),
+                changes.madeThis to ("“I made this” entry" to "“I made this” entries"),
+            )
+            .filter { (count, _) -> count > 0 }
+            .map { (count, names) -> "$count ${if (count == 1) names.first else names.second}" }
+    val list =
+        if (kinds.size < 2) kinds.joinToString()
+        else kinds.dropLast(1).joinToString() + " and " + kinds.last()
+    return "$list ${if (changes.total == 1) "hasn't" else "haven't"} been sent yet."
+}
 
 @Composable
 internal fun LeaveServerDialog(

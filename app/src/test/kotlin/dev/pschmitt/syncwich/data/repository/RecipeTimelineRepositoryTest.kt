@@ -117,7 +117,7 @@ class RecipeTimelineRepositoryTest {
             pending = true,
         )
 
-    private class FakeRecipeTimelineEventDao(seed: RecipeTimelineEventEntity? = null) :
+    internal class FakeRecipeTimelineEventDao(seed: RecipeTimelineEventEntity? = null) :
         RecipeTimelineEventDao {
         private val state = MutableStateFlow(seed?.let { mapOf(it.localId to it) } ?: emptyMap())
 
@@ -131,6 +131,10 @@ class RecipeTimelineRepositoryTest {
 
         override suspend fun getPending(): List<RecipeTimelineEventEntity> =
             state.value.values.filter { it.pending }
+
+        override fun observeUnsentCount(): Flow<Int> = state.map { events ->
+            events.values.count { it.pending }
+        }
 
         override suspend fun upsert(event: RecipeTimelineEventEntity) {
             state.value = state.value + (event.localId to event)

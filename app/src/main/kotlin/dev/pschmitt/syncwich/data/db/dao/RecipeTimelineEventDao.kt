@@ -21,6 +21,9 @@ interface RecipeTimelineEventDao {
     @Query("SELECT * FROM recipe_timeline_events WHERE pending = 1 ORDER BY updatedAt ASC")
     suspend fun getPending(): List<RecipeTimelineEventEntity>
 
+    @Query("SELECT COUNT(*) FROM recipe_timeline_events WHERE pending = 1")
+    fun observeUnsentCount(): Flow<Int>
+
     @Upsert suspend fun upsert(event: RecipeTimelineEventEntity)
 
     @Upsert suspend fun upsertAll(events: List<RecipeTimelineEventEntity>)
