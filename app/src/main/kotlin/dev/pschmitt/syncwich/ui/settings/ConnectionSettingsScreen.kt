@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -72,6 +73,15 @@ fun ConnectionSettingsScreen(
         if (serverUrl.isBlank()) serverUrl = credentials.serverUrl
     }
     LaunchedEffect(updateState) { if (updateState is ConnectionUpdateState.Saved) onSaved() }
+
+    (updateState as? ConnectionUpdateState.ConfirmServerSwitch)?.let { question ->
+        LeaveServerDialog(
+            prompt = serverSwitchPrompt(question.unsentChanges),
+            leaveIcon = Icons.Filled.SwapHoriz,
+            onStay = viewModel::cancelServerSwitch,
+            onLeave = viewModel::confirmServerSwitch,
+        )
+    }
 
     fun submit() {
         keyboardController?.hide()

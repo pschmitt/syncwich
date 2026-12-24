@@ -45,6 +45,10 @@ internal class FakeShoppingListDao(
     override suspend fun getPendingRemovedItems(): List<ShoppingListItemEntity> =
         itemsState.value.filter { it.deletePending }
 
+    override fun observeUnsentCount(): Flow<Int> = itemsState.map { items ->
+        items.count { it.createPending || it.checkedPending || it.deletePending }
+    }
+
     override suspend fun upsertLists(lists: List<ShoppingListEntity>) {
         listsState.value =
             (listsState.value.associateBy { it.id } + lists.associateBy { it.id }).values.toList()

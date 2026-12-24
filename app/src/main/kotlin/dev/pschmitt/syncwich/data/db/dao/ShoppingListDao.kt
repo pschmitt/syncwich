@@ -47,6 +47,13 @@ interface ShoppingListDao {
     @Query("SELECT * FROM shopping_list_items WHERE deletePending = 1")
     suspend fun getPendingRemovedItems(): List<ShoppingListItemEntity>
 
+    /** Every item with a change the server does not have yet, refused ones included. */
+    @Query(
+        "SELECT COUNT(*) FROM shopping_list_items " +
+            "WHERE createPending = 1 OR checkedPending = 1 OR deletePending = 1"
+    )
+    fun observeUnsentCount(): Flow<Int>
+
     @Upsert suspend fun upsertLists(lists: List<ShoppingListEntity>)
 
     @Upsert suspend fun upsertItems(items: List<ShoppingListItemEntity>)

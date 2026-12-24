@@ -13,6 +13,7 @@ import dev.pschmitt.syncwich.data.onboarding.OnboardingValidationException
 import dev.pschmitt.syncwich.data.onboarding.OnboardingValidator
 import dev.pschmitt.syncwich.data.onboarding.PasswordTokenMinter
 import dev.pschmitt.syncwich.data.repository.AccountRepository
+import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
 import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
 import dev.pschmitt.syncwich.data.settings.DEFAULT_SYNC_INTERVAL_HOURS
 import dev.pschmitt.syncwich.data.settings.DEFAULT_SYNC_ON_APP_START
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
@@ -35,6 +37,9 @@ sealed interface ConnectionUpdateState {
     data object Validating : ConnectionUpdateState
 
     data object Saved : ConnectionUpdateState
+
+    /** The new server works, but switching to it loses changes the old one does not have yet. */
+    data class ConfirmServerSwitch(val unsentChanges: Int) : ConnectionUpdateState
 
     data class Error(val message: String) : ConnectionUpdateState
 }
@@ -55,6 +60,7 @@ class SettingsViewModel
 constructor(
     private val settingsRepository: SettingsRepository,
     private val accountRepository: AccountRepository,
+    private val shoppingListRepository: ShoppingListRepository,
     private val validator: OnboardingValidator,
     private val passwordTokenMinter: PasswordTokenMinter,
     private val oidcAuthClient: OidcAuthClient,
@@ -68,6 +74,9 @@ constructor(
         MutableStateFlow<ConnectionUpdateState>(ConnectionUpdateState.Idle)
     val connectionUpdateState: StateFlow<ConnectionUpdateState> =
         _connectionUpdateState.asStateFlow()
+
+    /** Stores the checked connection once the user confirmed losing unsent changes. */
+    private var confirmedServerSwitch: (suspend () -> Unit)? = null
 
     private val _credentialsTestState =
         MutableStateFlow<CredentialsTestState>(CredentialsTestState.Idle)
@@ -138,6 +147,12 @@ constructor(
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             true,
         )
+
+    /** Shopping-list changes that signing out would lose, because Mealie does not have them yet. */
+    val unsentShoppingChanges: StateFlow<Int> =
+        shoppingListRepository
+            .observeUnsentChangeCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
 
     fun saveNavigationBarOrder(order: List<String>) {
         viewModelScope.launch { settingsRepository.saveNavigationBarOrder(order) }
@@ -287,8 +302,34 @@ constructor(
         if (currentCredentials.isValid && currentCredentials.serverUrl != normalizedUrl) {
             // A Room cache belongs to one Mealie server. Clear it before switching servers so an
             // offline launch can never present recipes from the previous account as current.
+            val unsentChanges = shoppingListRepository.observeUnsentChangeCount().first()
+            if (unsentChanges > 0) {
+                confirmedServerSwitch = {
+                    accountRepository.signOut()
+                    storeConnection(normalizedUrl, apiToken, oidc)
+                }
+                _connectionUpdateState.value =
+                    ConnectionUpdateState.ConfirmServerSwitch(unsentChanges)
+                return
+            }
             accountRepository.signOut()
         }
+        storeConnection(normalizedUrl, apiToken, oidc)
+    }
+
+    fun confirmServerSwitch() {
+        val switchServer = confirmedServerSwitch ?: return
+        confirmedServerSwitch = null
+        _connectionUpdateState.value = ConnectionUpdateState.Validating
+        viewModelScope.launch { switchServer() }
+    }
+
+    fun cancelServerSwitch() {
+        confirmedServerSwitch = null
+        _connectionUpdateState.value = ConnectionUpdateState.Idle
+    }
+
+    private fun storeConnection(normalizedUrl: String, apiToken: String, oidc: Boolean) {
         if (oidc) settingsRepository.saveOidc(normalizedUrl, apiToken)
         else settingsRepository.save(normalizedUrl, apiToken)
         // A replacement token can keep using the existing cache; a server switch starts a

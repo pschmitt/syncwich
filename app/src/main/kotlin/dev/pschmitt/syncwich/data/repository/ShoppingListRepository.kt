@@ -149,6 +149,9 @@ constructor(
     suspend fun retryItem(itemId: String) =
         withContext(Dispatchers.IO) { shoppingListDao.setSyncError(itemId, null) }
 
+    /** How many items have a change that Mealie does not know about yet. */
+    fun observeUnsentChangeCount(): Flow<Int> = shoppingListDao.observeUnsentCount()
+
     /** Takes an item off the list; the server is told by [syncPendingChanges]. */
     suspend fun removeItem(itemId: String) =
         withContext(Dispatchers.IO) { shoppingListDao.removeLocally(itemId) }

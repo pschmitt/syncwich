@@ -12,13 +12,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.PersonSearch
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +45,7 @@ fun ServerSettingsScreen(
     val credentials by viewModel.credentials.collectAsStateWithLifecycle()
     val isSigningOut by viewModel.isSigningOut.collectAsStateWithLifecycle()
     val credentialsTestState by viewModel.credentialsTestState.collectAsStateWithLifecycle()
+    val unsentShoppingChanges by viewModel.unsentShoppingChanges.collectAsStateWithLifecycle()
     var showSignOutConfirmation by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -110,22 +109,13 @@ fun ServerSettingsScreen(
     }
 
     if (showSignOutConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirmation = false },
-            title = { Text("Sign out?") },
-            text = { Text("Your saved connection and offline recipe cache will be removed.") },
-            dismissButton = {
-                TextButton(onClick = { showSignOutConfirmation = false }) { Text("Cancel") }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSignOutConfirmation = false
-                        viewModel.signOut(onSignedOut)
-                    }
-                ) {
-                    Text("Sign out")
-                }
+        LeaveServerDialog(
+            prompt = signOutPrompt(unsentShoppingChanges),
+            leaveIcon = Icons.AutoMirrored.Filled.Logout,
+            onStay = { showSignOutConfirmation = false },
+            onLeave = {
+                showSignOutConfirmation = false
+                viewModel.signOut(onSignedOut)
             },
         )
     }

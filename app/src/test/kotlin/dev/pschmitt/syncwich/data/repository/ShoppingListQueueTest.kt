@@ -117,6 +117,22 @@ class ShoppingListQueueTest {
     }
 
     @Test
+    fun `changes count as unsent until the server has them`() = runTest {
+        server.items += ShoppingListItemDto("bread", LIST, "Bread", "Bread")
+        repository.refreshListDetail(LIST)
+        assertEquals(0, repository.observeUnsentChangeCount().first())
+
+        repository.addItem(LIST, "Milk")
+        repository.setItemChecked("bread", true)
+        assertEquals(2, repository.observeUnsentChangeCount().first())
+        repository.removeItem("bread")
+        assertEquals(2, repository.observeUnsentChangeCount().first())
+
+        assertTrue(repository.syncPendingChanges().isSuccess)
+        assertEquals(0, repository.observeUnsentChangeCount().first())
+    }
+
+    @Test
     fun `removing an item that was never sent makes no request`() = runTest {
         repository.addItem(LIST, "Milk")
         repository.removeItem(shown().single().id)
