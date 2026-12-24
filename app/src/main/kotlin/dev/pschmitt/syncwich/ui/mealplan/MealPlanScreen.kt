@@ -57,9 +57,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.syncwich.data.db.entity.MealPlanEntryEntity
+import dev.pschmitt.syncwich.ui.common.EmptyText
 import dev.pschmitt.syncwich.ui.common.NavigationTitle
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
+import dev.pschmitt.syncwich.ui.common.emptyText
+import dev.pschmitt.syncwich.ui.common.refreshBannerMessage
 import dev.pschmitt.syncwich.ui.navigation.TopLevelDestination
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -116,23 +119,24 @@ fun MealPlanScreen(
                     onToday = viewModel::showCurrentWeek,
                 )
                 RefreshErrorBanner(
-                    errorMessage = uiState.refreshState.errorMessage,
+                    errorMessage =
+                        refreshBannerMessage(
+                            loaded = uiState.loaded,
+                            hasContent = uiState.entries.isNotEmpty(),
+                            errorMessage = uiState.refreshState.errorMessage,
+                            notLoaded =
+                                "The rest of this week isn't on this phone yet. Connect to Mealie to load it.",
+                        ),
                     onRetry = viewModel::refresh,
                 )
                 if (uiState.entries.isEmpty()) {
+                    val text = mealPlanEmptyText(uiState.loaded, uiState.refreshState.isRefreshing)
                     PlaceholderScreen(
                         icon = Icons.Filled.CalendarMonth,
-                        title =
-                            if (uiState.refreshState.isRefreshing) "Loading meal plan"
-                            else "Nothing planned this week",
-                        subtitle =
-                            if (uiState.refreshState.errorMessage != null) {
-                                "Showing the saved meal plan. Connect to Mealie and try again to refresh it."
-                            } else {
-                                "Meal plan entries synced from your household's Mealie meal plan show up here."
-                            },
+                        title = text.title,
+                        subtitle = text.subtitle,
                         modifier = Modifier.fillMaxSize(),
-                        isLoading = uiState.refreshState.isRefreshing,
+                        isLoading = text.isLoading,
                         onRetry = viewModel::refresh,
                     )
                 } else {
@@ -416,3 +420,20 @@ private fun MealPlanEntryEditorDialog(
         },
     )
 }
+
+internal fun mealPlanEmptyText(loaded: Boolean?, isRefreshing: Boolean): EmptyText =
+    emptyText(
+        loaded = loaded,
+        isRefreshing = isRefreshing,
+        loading = "Loading meal plan",
+        notLoaded =
+            EmptyText(
+                "This week isn't on this phone yet",
+                "Connect to Mealie to load its meal plan.",
+            ),
+        empty =
+            EmptyText(
+                "Nothing planned this week",
+                "Meals your household plans in Mealie show up here.",
+            ),
+    )

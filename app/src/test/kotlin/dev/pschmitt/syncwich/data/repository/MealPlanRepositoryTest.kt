@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +31,24 @@ class MealPlanRepositoryTest {
 
     private val start = LocalDate.of(2026, 8, 10)
     private val end = LocalDate.of(2026, 8, 16)
+    private val loadedContent = LoadedContentRepository(FakeLoadedContentDao())
+
+    @Test
+    fun `a week without entries is only known to be empty once it was loaded`() = runTest {
+        val repository =
+            MealPlanRepository(
+                FakeMealPlanApi(entries = emptyList()),
+                FakeMealPlanDao(),
+                loadedContent,
+            )
+        assertFalse(repository.observeMealPlanLoaded(start, end).first())
+
+        repository.refreshMealPlan(start, end)
+
+        assertTrue(repository.observeMealPlanLoaded(start, end).first())
+        // One day of the next week is missing.
+        assertFalse(repository.observeMealPlanLoaded(start.plusDays(1), end.plusDays(1)).first())
+    }
 
     @Test
     fun `refreshMealPlan replaces entries within the queried date range`() = runTest {
@@ -46,7 +65,7 @@ class MealPlanRepositoryTest {
                         )
                     )
             )
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result = repository.refreshMealPlan(start, end)
 
@@ -74,7 +93,7 @@ class MealPlanRepositoryTest {
             )
         val dao = FakeMealPlanDao(seed = cached)
         val api = FakeMealPlanApi(failure = IOException("network down"))
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result = repository.refreshMealPlan(start, end)
 
@@ -98,7 +117,7 @@ class MealPlanRepositoryTest {
             )
         val dao = FakeMealPlanDao(seed = listOf(otherWeekEntry))
         val api = FakeMealPlanApi(entries = emptyList())
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         repository.refreshMealPlan(start, end)
 
@@ -109,7 +128,7 @@ class MealPlanRepositoryTest {
     fun `createEntry caches the server's returned entry`() = runTest {
         val dao = FakeMealPlanDao()
         val api = FakeMealPlanApi(createResponse = MealPlanEntryDto(id = 7, date = "2026-08-12"))
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result =
             repository.createEntry(
@@ -142,7 +161,7 @@ class MealPlanRepositoryTest {
             )
         val dao = FakeMealPlanDao(seed = cached)
         val api = FakeMealPlanApi(failure = IOException("network down"))
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result =
             repository.createEntry(
@@ -186,7 +205,7 @@ class MealPlanRepositoryTest {
                         userId = "user-1",
                     )
             )
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result =
             repository.updateEntry(
@@ -220,7 +239,7 @@ class MealPlanRepositoryTest {
             )
         val dao = FakeMealPlanDao(seed = listOf(cached))
         val api = FakeMealPlanApi()
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result = repository.deleteEntry(5)
 
@@ -244,7 +263,7 @@ class MealPlanRepositoryTest {
             )
         val dao = FakeMealPlanDao(seed = listOf(cached))
         val api = FakeMealPlanApi(failure = IOException("network down"))
-        val repository = MealPlanRepository(api, dao)
+        val repository = MealPlanRepository(api, dao, loadedContent)
 
         val result = repository.deleteEntry(5)
 

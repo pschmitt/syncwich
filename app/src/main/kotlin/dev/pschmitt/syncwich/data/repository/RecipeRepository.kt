@@ -61,11 +61,15 @@ constructor(
     private val recipeStepProgressDao: RecipeStepProgressDao,
     private val database: AppDatabase,
     private val json: Json,
+    private val loadedContent: LoadedContentRepository,
 ) {
 
     private val refreshMutex = Mutex()
     private var lastRecipeListRefreshAt: Long? = null
     private val lastDetailRefreshAt = mutableMapOf<String, Long>()
+
+    /** False until the recipe list was loaded on this phone once. */
+    fun observeRecipesLoaded(): Flow<Boolean> = loadedContent.observeRecipesLoaded()
 
     fun observeRecipes(): Flow<List<RecipeSummaryEntity>> = recipeDao.observeAll()
 
@@ -301,6 +305,7 @@ constructor(
                             if (tagRefs.isNotEmpty()) recipeDao.insertTagCrossRefs(tagRefs)
                             if (toolRefs.isNotEmpty()) recipeDao.insertToolCrossRefs(toolRefs)
                         }
+                        loadedContent.markRecipesLoaded()
                         lastRecipeListRefreshAt = System.currentTimeMillis()
                         Timber.d("Recipe-list refresh cached ${recipes.size} summaries")
                     }

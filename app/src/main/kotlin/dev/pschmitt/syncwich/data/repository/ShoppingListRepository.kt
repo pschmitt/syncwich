@@ -39,6 +39,7 @@ class ShoppingListRepository
 constructor(
     private val shoppingListsApi: ShoppingListsApi,
     private val shoppingListDao: ShoppingListDao,
+    private val loadedContent: LoadedContentRepository,
 ) {
 
     /**
@@ -52,6 +53,13 @@ constructor(
     fun observeHasCachedLists(): Flow<Boolean> = observeLists().map { it.isNotEmpty() }
 
     fun observeList(listId: String): Flow<ShoppingListEntity?> = shoppingListDao.observeList(listId)
+
+    /** False while the cached list-of-lists says nothing about the server. */
+    fun observeListsLoaded(): Flow<Boolean> = loadedContent.observeShoppingListsLoaded()
+
+    /** False for a list of which only the name, or items added here, are known. */
+    fun observeItemsLoaded(listId: String): Flow<Boolean> =
+        loadedContent.observeShoppingListItemsLoaded(listId)
 
     fun observeItems(listId: String): Flow<List<ShoppingListItemEntity>> =
         shoppingListDao.observeItems(listId)
@@ -77,6 +85,7 @@ constructor(
                         page++
                     }
                     shoppingListDao.replaceAllLists(allItems.map { it.toEntity() })
+                    loadedContent.markShoppingListsLoaded()
                 }
                 .onFailure { Timber.w(it, "Shopping list refresh failed; keeping cached data") }
         }
@@ -93,6 +102,7 @@ constructor(
                         val detail = shoppingListsApi.getShoppingListDetail(listId)
                         shoppingListDao.upsertLists(listOf(detail.toEntity()))
                         shoppingListDao.replaceItems(listId, detail.listItems.map { it.toEntity() })
+                        loadedContent.markShoppingListItemsLoaded(listId)
                     }
                 }
                 .onFailure {

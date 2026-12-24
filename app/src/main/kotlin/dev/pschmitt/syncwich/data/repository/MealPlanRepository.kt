@@ -32,10 +32,18 @@ import timber.log.Timber
 @Singleton
 class MealPlanRepository
 @Inject
-constructor(private val mealPlanApi: MealPlanApi, private val mealPlanDao: MealPlanDao) {
+constructor(
+    private val mealPlanApi: MealPlanApi,
+    private val mealPlanDao: MealPlanDao,
+    private val loadedContent: LoadedContentRepository,
+) {
 
     fun observeMealPlan(startDate: LocalDate, endDate: LocalDate): Flow<List<MealPlanEntryEntity>> =
         mealPlanDao.observeByDateRange(startDate.toString(), endDate.toString())
+
+    /** False when at least one day of the range was never loaded on this phone. */
+    fun observeMealPlanLoaded(startDate: LocalDate, endDate: LocalDate): Flow<Boolean> =
+        loadedContent.observeMealPlanLoaded(startDate, endDate)
 
     fun observeHasCachedEntries(): Flow<Boolean> = mealPlanDao.observeHasEntries()
 
@@ -59,6 +67,7 @@ constructor(private val mealPlanApi: MealPlanApi, private val mealPlanDao: MealP
                         page++
                     }
                     mealPlanDao.replaceRange(start, end, allItems.map { it.toEntity() })
+                    loadedContent.markMealPlanLoaded(startDate, endDate)
                 }
                 .onFailure { Timber.w(it, "Meal plan refresh failed; keeping cached data") }
         }

@@ -8,11 +8,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.pschmitt.syncwich.data.db.AppDatabase
-import dev.pschmitt.syncwich.data.db.MIGRATION_14_15
+import dev.pschmitt.syncwich.data.db.MIGRATIONS
 import dev.pschmitt.syncwich.data.db.dao.CategoryDao
 import dev.pschmitt.syncwich.data.db.dao.CookbookDao
 import dev.pschmitt.syncwich.data.db.dao.FoodDao
 import dev.pschmitt.syncwich.data.db.dao.LabelDao
+import dev.pschmitt.syncwich.data.db.dao.LoadedContentDao
 import dev.pschmitt.syncwich.data.db.dao.MealPlanDao
 import dev.pschmitt.syncwich.data.db.dao.RecipeActionDao
 import dev.pschmitt.syncwich.data.db.dao.RecipeAutomationDao
@@ -35,7 +36,7 @@ object DatabaseModule {
         Room.databaseBuilder(context, AppDatabase::class.java, "syncwich.db")
             // Unsent changes live here too, so schema bumps are migrated. Wiping and resyncing
             // remains the last resort for databases without a migration path (before v14).
-            .addMigrations(MIGRATION_14_15)
+            .addMigrations(*MIGRATIONS)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 
@@ -74,4 +75,8 @@ object DatabaseModule {
     @Provides
     fun provideRecipeAutomationDao(database: AppDatabase): RecipeAutomationDao =
         database.recipeAutomationDao()
+
+    @Provides
+    fun provideLoadedContentDao(database: AppDatabase): LoadedContentDao =
+        database.loadedContentDao()
 }

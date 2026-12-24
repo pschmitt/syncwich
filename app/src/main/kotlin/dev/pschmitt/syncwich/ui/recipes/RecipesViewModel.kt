@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
 
 data class RecipesUiState(
     val recipes: List<RecipeSummaryEntity> = emptyList(),
+    /** Whether the recipe list was loaded on this phone once; null until the cache answered. */
+    val loaded: Boolean? = null,
     val favoriteRecipeIds: Set<String> = emptySet(),
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
@@ -136,15 +138,16 @@ constructor(
                 filterOptions,
                 selection,
                 settingsRepository.credentials,
-                refreshState,
+                combine(refreshState, recipeRepository.observeRecipesLoaded(), ::Pair),
             ) {
                 (recipes, favoriteIds),
                 filterOptions,
                 (query, categoryId, tagId, toolId, foodId),
                 credentials,
-                refresh ->
+                (refresh, loaded) ->
                 RecipesUiState(
                     recipes = recipes,
+                    loaded = loaded,
                     favoriteRecipeIds = favoriteIds,
                     categories = filterOptions.categories,
                     tags = filterOptions.tags,

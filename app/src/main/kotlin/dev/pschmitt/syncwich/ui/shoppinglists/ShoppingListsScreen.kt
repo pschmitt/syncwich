@@ -26,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListEntity
+import dev.pschmitt.syncwich.ui.common.EmptyText
 import dev.pschmitt.syncwich.ui.common.NavigationTitle
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
+import dev.pschmitt.syncwich.ui.common.emptyText
+import dev.pschmitt.syncwich.ui.common.refreshBannerMessage
 import dev.pschmitt.syncwich.ui.navigation.TopLevelDestination
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,6 +43,7 @@ fun ShoppingListsScreen(
     viewModel: ShoppingListsViewModel = hiltViewModel(),
 ) {
     val lists by viewModel.lists.collectAsStateWithLifecycle()
+    val listsLoaded by viewModel.listsLoaded.collectAsStateWithLifecycle()
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -64,21 +68,23 @@ fun ShoppingListsScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 RefreshErrorBanner(
-                    errorMessage = refreshState.errorMessage,
+                    errorMessage =
+                        refreshBannerMessage(
+                            loaded = listsLoaded,
+                            hasContent = lists.isNotEmpty(),
+                            errorMessage = refreshState.errorMessage,
+                            notLoaded = LISTS_NOT_LOADED.subtitle,
+                        ),
                     onRetry = viewModel::refresh,
                 )
                 if (lists.isEmpty()) {
+                    val text = shoppingListsEmptyText(listsLoaded, refreshState.isRefreshing)
                     PlaceholderScreen(
                         icon = Icons.Filled.ShoppingCart,
-                        title =
-                            when {
-                                refreshState.isRefreshing -> "Loading shopping lists"
-                                refreshState.errorMessage != null -> "No saved shopping lists yet"
-                                else -> "No shopping lists yet"
-                            },
-                        subtitle = "Your household's shopping lists will show up here once synced.",
+                        title = text.title,
+                        subtitle = text.subtitle,
                         modifier = Modifier.weight(1f),
-                        isLoading = refreshState.isRefreshing,
+                        isLoading = text.isLoading,
                         onRetry = viewModel::refresh,
                     )
                 } else {
@@ -93,6 +99,25 @@ fun ShoppingListsScreen(
         }
     }
 }
+
+private val LISTS_NOT_LOADED =
+    EmptyText(
+        "Shopping lists aren't on this phone yet",
+        "Connect to Mealie to load your shopping lists.",
+    )
+
+internal fun shoppingListsEmptyText(loaded: Boolean?, isRefreshing: Boolean): EmptyText =
+    emptyText(
+        loaded = loaded,
+        isRefreshing = isRefreshing,
+        loading = "Loading shopping lists",
+        notLoaded = LISTS_NOT_LOADED,
+        empty =
+            EmptyText(
+                "No shopping lists yet",
+                "Lists you create in Mealie show up here.",
+            ),
+    )
 
 @Composable
 private fun ShoppingListRow(list: ShoppingListEntity, onClick: () -> Unit) {

@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.pschmitt.syncwich.BuildConfig
 import dev.pschmitt.syncwich.data.db.AppDatabase
+import dev.pschmitt.syncwich.data.db.upgradeStatements
 import dev.pschmitt.syncwich.data.settings.MealieAuthMethod
 import dev.pschmitt.syncwich.data.settings.NavigationBarCacheAvailability
 import dev.pschmitt.syncwich.data.settings.SETTINGS_BACKUP_VERSION
@@ -353,7 +354,7 @@ constructor(
         if (!isCompatibleApplicationId(manifest.applicationId, BuildConfig.APPLICATION_ID)) {
             throw BackupFormatException("This backup belongs to a different application")
         }
-        if (manifest.includesCache && manifest.roomSchemaVersion != AppDatabase.SCHEMA_VERSION) {
+        if (manifest.includesCache && upgradeStatements(manifest.roomSchemaVersion) == null) {
             throw BackupFormatException("This backup uses an incompatible cache schema")
         }
     }
@@ -371,11 +372,13 @@ constructor(
 
     private fun restoreDatabase(sourceFile: File) {
         val source =
-            SQLiteDatabase.openDatabase(sourceFile.path, null, SQLiteDatabase.OPEN_READONLY)
+            SQLiteDatabase.openDatabase(sourceFile.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
-            if (source.version != AppDatabase.SCHEMA_VERSION) {
-                throw BackupFormatException("This backup uses an incompatible cache schema")
-            }
+            // An older backup is brought up to date first; this is the unpacked temporary copy.
+            val upgrade =
+                upgradeStatements(source.version)
+                    ?: throw BackupFormatException("This backup uses an incompatible cache schema")
+            upgrade.forEach(source::execSQL)
             val target = database.openHelper.writableDatabase
             val tables = applicationTables(source)
             target.execSQL("PRAGMA foreign_keys=OFF")
@@ -482,6 +485,7 @@ constructor(
                 "shopping_list_items",
                 "meal_plan_entries",
                 "recipe_cookbook_cross_refs",
+                "loaded_content",
             )
     }
 }

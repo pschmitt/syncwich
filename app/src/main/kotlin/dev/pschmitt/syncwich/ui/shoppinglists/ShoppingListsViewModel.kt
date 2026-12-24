@@ -27,6 +27,12 @@ class ShoppingListsViewModel @Inject constructor(private val repository: Shoppin
             .observeLists()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Null until the cache answered. */
+    val listsLoaded: StateFlow<Boolean?> =
+        repository
+            .observeListsLoaded()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
         refresh()
     }

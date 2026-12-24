@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,6 +25,8 @@ data class MealPlanUiState(
     val weekStart: LocalDate,
     val weekEnd: LocalDate,
     val entries: List<MealPlanEntryEntity> = emptyList(),
+    /** Whether this whole week was loaded on this phone once; null until the cache answered. */
+    val loaded: Boolean? = null,
     val refreshState: RefreshState = RefreshState(),
 )
 
@@ -64,11 +65,15 @@ class MealPlanViewModel @Inject constructor(private val mealPlanRepository: Meal
         combine(weekStart, refreshState) { start, refresh -> start to refresh }
             .flatMapLatest { (start, refresh) ->
                 val end = start.plusDays(6)
-                mealPlanRepository.observeMealPlan(start, end).map { entries ->
+                combine(
+                    mealPlanRepository.observeMealPlan(start, end),
+                    mealPlanRepository.observeMealPlanLoaded(start, end),
+                ) { entries, loaded ->
                     MealPlanUiState(
                         weekStart = start,
                         weekEnd = end,
                         entries = entries,
+                        loaded = loaded,
                         refreshState = refresh,
                     )
                 }

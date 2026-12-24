@@ -43,8 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
+import dev.pschmitt.syncwich.ui.common.EmptyText
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
+import dev.pschmitt.syncwich.ui.common.emptyText
+import dev.pschmitt.syncwich.ui.common.refreshBannerMessage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +58,7 @@ fun ShoppingListDetailScreen(
 ) {
     val list by viewModel.list.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
+    val itemsLoaded by viewModel.itemsLoaded.collectAsStateWithLifecycle()
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
     val itemEditorState by viewModel.itemEditorState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -116,18 +120,21 @@ fun ShoppingListDetailScreen(
                     onRetry = viewModel::refresh,
                 )
             } else if (items.isEmpty()) {
+                val text = shoppingItemsEmptyText(itemsLoaded, refreshState.isRefreshing)
                 PlaceholderScreen(
                     icon = Icons.Filled.ShoppingCart,
-                    title = "No items yet",
-                    subtitle = "Tap \"Add item\" to add one, or pull to refresh.",
+                    title = text.title,
+                    subtitle = text.subtitle,
                     modifier = Modifier.fillMaxSize(),
+                    isLoading = text.isLoading,
                     onRetry = viewModel::refresh,
                 )
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item {
                         RefreshErrorBanner(
-                            errorMessage = refreshState.errorMessage,
+                            errorMessage =
+                                shoppingItemsBanner(itemsLoaded, refreshState.errorMessage),
                             onRetry = viewModel::refresh,
                         )
                     }
@@ -146,6 +153,28 @@ fun ShoppingListDetailScreen(
         }
     }
 }
+
+internal fun shoppingItemsEmptyText(loaded: Boolean?, isRefreshing: Boolean): EmptyText =
+    emptyText(
+        loaded = loaded,
+        isRefreshing = isRefreshing,
+        loading = "Loading shopping list",
+        notLoaded =
+            EmptyText(
+                "This list isn't on this phone yet",
+                "Connect to Mealie to load its items. You can already add new ones.",
+            ),
+        empty = EmptyText("No items yet", "Tap \"Add item\" to add one, or pull to refresh."),
+    )
+
+/** Above the items; in a list that was never loaded those are only the ones added here. */
+internal fun shoppingItemsBanner(loaded: Boolean?, errorMessage: String?): String? =
+    refreshBannerMessage(
+        loaded = loaded,
+        hasContent = true,
+        errorMessage = errorMessage,
+        notLoaded = "The rest of this list isn't on this phone yet. Connect to Mealie to load it.",
+    )
 
 /**
  * Every action writes to Room before any network request, so the row updates immediately even

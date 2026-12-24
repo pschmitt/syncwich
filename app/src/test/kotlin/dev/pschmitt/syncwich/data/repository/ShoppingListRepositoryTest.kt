@@ -27,12 +27,14 @@ import org.junit.Test
  */
 class ShoppingListRepositoryTest {
 
+    private val loadedContent = LoadedContentRepository(FakeLoadedContentDao())
+
     @Test
     fun `refreshLists replaces the cached list-of-lists on success`() = runTest {
         val dao = FakeShoppingListDao(lists = listOf(ShoppingListEntity("old-1", "Old", null)))
         val api =
             FakeShoppingListsApi(lists = listOf(ShoppingListSummaryDto("new-1", "New", null, null)))
-        val repository = ShoppingListRepository(api, dao)
+        val repository = ShoppingListRepository(api, dao, loadedContent)
 
         val result = repository.refreshLists()
 
@@ -45,7 +47,7 @@ class ShoppingListRepositoryTest {
         val cached = listOf(ShoppingListEntity("keep-1", "Keep Me", null))
         val dao = FakeShoppingListDao(lists = cached)
         val api = FakeShoppingListsApi(failure = IOException("network down"))
-        val repository = ShoppingListRepository(api, dao)
+        val repository = ShoppingListRepository(api, dao, loadedContent)
 
         val result = repository.refreshLists()
 
@@ -64,7 +66,7 @@ class ShoppingListRepositoryTest {
             FakeShoppingListsApi(
                 lists = listOf(ShoppingListSummaryDto("list-1", "Groceries", null, "2026-08-14"))
             )
-        val repository = ShoppingListRepository(api, dao)
+        val repository = ShoppingListRepository(api, dao, loadedContent)
 
         val result = repository.refreshLists()
 
@@ -97,7 +99,7 @@ class ShoppingListRepositoryTest {
                             ),
                     )
             )
-        val repository = ShoppingListRepository(api, dao)
+        val repository = ShoppingListRepository(api, dao, loadedContent)
 
         val result = repository.refreshListDetail("list-1")
 
@@ -116,7 +118,7 @@ class ShoppingListRepositoryTest {
                 items = cachedItems,
             )
         val api = FakeShoppingListsApi(failure = IOException("network down"))
-        val repository = ShoppingListRepository(api, dao)
+        val repository = ShoppingListRepository(api, dao, loadedContent)
 
         val result = repository.refreshListDetail("list-1")
 
@@ -145,7 +147,9 @@ class ShoppingListRepositoryTest {
                     ),
             )
 
-        assertTrue(ShoppingListRepository(api, dao).refreshListsWithItems().isSuccess)
+        assertTrue(
+            ShoppingListRepository(api, dao, loadedContent).refreshListsWithItems().isSuccess
+        )
 
         assertEquals(listOf("Milk"), dao.observeItems("list-1").first().map { it.display })
     }
@@ -185,7 +189,7 @@ class ShoppingListRepositoryTest {
                                 ),
                         )
                 )
-            val repository = ShoppingListRepository(api, dao)
+            val repository = ShoppingListRepository(api, dao, loadedContent)
 
             val result = repository.refreshListDetail("list-1")
 

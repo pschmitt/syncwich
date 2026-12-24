@@ -77,11 +77,14 @@ import dev.pschmitt.syncwich.data.db.entity.FoodEntity
 import dev.pschmitt.syncwich.data.db.entity.RecipeSummaryEntity
 import dev.pschmitt.syncwich.data.db.entity.TagEntity
 import dev.pschmitt.syncwich.data.db.entity.ToolEntity
+import dev.pschmitt.syncwich.ui.common.EmptyText
 import dev.pschmitt.syncwich.ui.common.NavigationTitle
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
 import dev.pschmitt.syncwich.ui.common.SearchField
+import dev.pschmitt.syncwich.ui.common.emptyText
 import dev.pschmitt.syncwich.ui.common.highlightedSearchText
+import dev.pschmitt.syncwich.ui.common.refreshBannerMessage
 import dev.pschmitt.syncwich.ui.navigation.TopLevelDestination
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -178,7 +181,13 @@ fun RecipesScreen(
                 )
 
                 RefreshErrorBanner(
-                    errorMessage = uiState.refreshState.errorMessage,
+                    errorMessage =
+                        refreshBannerMessage(
+                            loaded = uiState.loaded,
+                            hasContent = uiState.recipes.isNotEmpty(),
+                            errorMessage = uiState.refreshState.errorMessage,
+                            notLoaded = RECIPES_NOT_LOADED.subtitle,
+                        ),
                     onRetry = viewModel::refresh,
                 )
 
@@ -189,22 +198,20 @@ fun RecipesScreen(
                             uiState.selectedTagId != null ||
                             uiState.selectedToolId != null ||
                             uiState.selectedFoodId != null
+                    val text =
+                        recipesEmptyText(
+                            uiState.loaded,
+                            uiState.refreshState.isRefreshing,
+                            hasFilter,
+                        )
                     PlaceholderScreen(
                         icon = Icons.Filled.Restaurant,
-                        title =
-                            when {
-                                hasFilter -> "No recipes match"
-                                uiState.refreshState.isRefreshing -> "Loading recipes"
-                                uiState.refreshState.errorMessage != null -> "No saved recipes yet"
-                                else -> "No recipes synced yet"
-                            },
-                        subtitle =
-                            if (hasFilter) "Try a different search or filter."
-                            else
-                                "Recipes appear here automatically once Syncwich syncs with your Mealie server.",
+                        title = text.title,
+                        subtitle = text.subtitle,
                         modifier = Modifier.fillMaxSize(),
-                        isLoading = uiState.refreshState.isRefreshing,
-                        onRetry = if (!hasFilter) viewModel::refresh else null,
+                        isLoading = text.isLoading,
+                        onRetry =
+                            if (hasFilter && uiState.loaded == true) null else viewModel::refresh,
                     )
                 } else {
                     RecipeGrid(
@@ -273,6 +280,25 @@ fun RecipesScreen(
         )
     }
 }
+
+private val RECIPES_NOT_LOADED =
+    EmptyText("Recipes aren't on this phone yet", "Connect to Mealie to load your recipes.")
+
+/** A search or filter only "finds nothing" once there was something to search. */
+internal fun recipesEmptyText(
+    loaded: Boolean?,
+    isRefreshing: Boolean,
+    hasFilter: Boolean,
+): EmptyText =
+    emptyText(
+        loaded = loaded,
+        isRefreshing = isRefreshing,
+        loading = "Loading recipes",
+        notLoaded = RECIPES_NOT_LOADED,
+        empty =
+            if (hasFilter) EmptyText("No recipes match", "Try a different search or filter.")
+            else EmptyText("No recipes yet", "Recipes you add here or in Mealie show up here."),
+    )
 
 /** The cache-only, keyed recipe grid kept separate so its scroll behavior can be instrumented. */
 @Composable

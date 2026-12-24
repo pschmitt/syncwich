@@ -2471,3 +2471,12 @@ made to a live server.
       message follows the network and goes away when the sync starts
 - [x] A pull that joined an automatic sync asks again when that one is stopped before it finished
 - [ ] Verify the messages on a device (airplane mode, roaming)
+
+## SW-153: "Empty" and "never loaded" are different things
+
+- [x] A shopping list, the list overview, the recipes, and a meal-plan week say that they are not on
+      this phone yet until they were loaded once (`LoadedContentRepository`, database v16). "No items
+      yet" and the like are only for content that is known to be empty
+- [x] In a list that was never loaded, items can be added offline and the message stays above them
+- [x] Backups with the offline cache can be restored again, also those of database v14 and v15
+- [ ] Use it for favorites, cookbooks, the recipe timeline, and the catalogs too

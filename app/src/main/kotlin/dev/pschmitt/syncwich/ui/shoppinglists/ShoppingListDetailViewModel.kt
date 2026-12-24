@@ -55,6 +55,12 @@ constructor(
             .observeItems(listId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Null until the cache answered. */
+    val itemsLoaded: StateFlow<Boolean?> =
+        repository
+            .observeItemsLoaded(listId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
         refresh()
     }

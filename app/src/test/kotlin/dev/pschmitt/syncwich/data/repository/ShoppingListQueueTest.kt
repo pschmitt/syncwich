@@ -33,9 +33,30 @@ class ShoppingListQueueTest {
     private val server = FakeMealie()
     private val dao =
         FakeShoppingListDao(lists = listOf(ShoppingListEntity(LIST, "Groceries", null)))
-    private val repository = ShoppingListRepository(server, dao)
+    private val loadedContent = LoadedContentRepository(FakeLoadedContentDao(dao))
+    private val repository = ShoppingListRepository(server, dao, loadedContent)
 
     private suspend fun shown() = dao.observeItems(LIST).first()
+
+    @Test
+    fun `an item added to a list that was never loaded does not make it loaded`() = runTest {
+        server.offline = true
+        repository.refreshListDetail(LIST)
+
+        assertTrue(repository.addItem(LIST, "Milk").isSuccess)
+
+        assertEquals(listOf("Milk"), shown().map { it.display })
+        assertFalse(repository.observeItemsLoaded(LIST).first())
+
+        // Sending it says nothing about the other items either.
+        server.offline = false
+        repository.syncPendingChanges()
+        assertFalse(repository.observeItemsLoaded(LIST).first())
+
+        repository.refreshListDetail(LIST)
+        assertTrue(repository.observeItemsLoaded(LIST).first())
+        assertEquals(listOf("Milk"), shown().map { it.display })
+    }
 
     @Test
     fun `an item added offline is shown as waiting and sent later`() = runTest {
@@ -46,7 +67,9 @@ class ShoppingListQueueTest {
 
         // A new process only has what is in the database.
         server.offline = false
-        assertTrue(ShoppingListRepository(server, dao).syncPendingChanges().isSuccess)
+        assertTrue(
+            ShoppingListRepository(server, dao, loadedContent).syncPendingChanges().isSuccess
+        )
 
         assertEquals(listOf("Milk"), server.items.map { it.note })
         assertEquals("Milk", shown().single().display)
