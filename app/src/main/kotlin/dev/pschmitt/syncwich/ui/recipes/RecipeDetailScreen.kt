@@ -82,7 +82,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -147,6 +146,7 @@ import dev.pschmitt.syncwich.data.image.RecipeImageReference
 import dev.pschmitt.syncwich.data.image.isSafeRecipeImageUrl
 import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
+import dev.pschmitt.syncwich.ui.common.RefreshBox
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
 import kotlinx.coroutines.launch
 
@@ -285,7 +285,7 @@ fun RecipeDetailScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
+        RefreshBox(
             isRefreshing = refreshState.isRefreshing,
             onRefresh = viewModel::refresh,
             // The picture of a loaded recipe reaches up behind the bar.

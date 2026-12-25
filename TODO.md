@@ -2532,3 +2532,6 @@ made to a live server.
       duplicate
 - [x] Entries that 1.1.0 and earlier marked as sent although they were refused go out once, with their
       original time
+- [x] An event that could not be sent goes out as soon as there is a connection, instead of with the next
+      regular sync. Pulling any list and "Send now" in the sync settings send what waits as well
+- [x] Refused events can be removed from the sync settings

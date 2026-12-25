@@ -49,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +73,7 @@ import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
 import dev.pschmitt.syncwich.ui.common.EmptyText
 import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
+import dev.pschmitt.syncwich.ui.common.RefreshBox
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
 import dev.pschmitt.syncwich.ui.common.StatusPill
 import dev.pschmitt.syncwich.ui.common.emptyText
@@ -130,7 +130,7 @@ fun ShoppingListDetailScreen(
         },
         bottomBar = { if (list != null) AddItemField(onAdd = viewModel::addItems) },
     ) { innerPadding ->
-        PullToRefreshBox(
+        RefreshBox(
             isRefreshing = refreshState.isRefreshing,
             onRefresh = viewModel::refresh,
             modifier = Modifier.fillMaxSize().padding(innerPadding),

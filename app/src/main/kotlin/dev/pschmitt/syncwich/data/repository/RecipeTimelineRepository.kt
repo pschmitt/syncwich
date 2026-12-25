@@ -11,6 +11,7 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +45,7 @@ constructor(
     private val timelineApi: TimelineApi,
     private val usersApi: UsersApi,
     private val recipeTimelineEventDao: RecipeTimelineEventDao,
+    private val push: TimelinePush,
 ) {
     private val sending = Mutex()
 
@@ -54,7 +56,9 @@ constructor(
         recipeTimelineEventDao.observeRecent()
 
     /**
-     * Records a durable "I made this" event, retried later by [syncPendingEvents] on failure.
+     * Records a durable "I made this" event. When it cannot be sent now, [push] sends it as soon as
+     * there is a connection. Goes on when the screen that asked is closed: a cancelled request
+     * could arrive after all.
      *
      * The local row is written with a generic [PENDING_SUBJECT] placeholder rather than the user's
      * real display name - resolving that name is itself a network call (`GET /api/users/self`), and
@@ -64,7 +68,7 @@ constructor(
      * own event (with its real subject) as soon as that sync succeeds.
      */
     suspend fun recordMadeThis(recipeId: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
+        withContext(NonCancellable + Dispatchers.IO) {
             val event =
                 RecipeTimelineEventEntity(
                     localId = UUID.randomUUID().toString(),
@@ -77,11 +81,13 @@ constructor(
                     updatedAt = System.currentTimeMillis(),
                 )
             recipeTimelineEventDao.upsert(event)
-            sending.withLock {
-                // A sync that was already running may have taken it along.
-                if (recipeTimelineEventDao.get(event.localId)?.pending == true) create(event)
-                else Result.success(Unit)
-            }
+            sending
+                .withLock {
+                    // A sync that was already running may have taken it along.
+                    if (recipeTimelineEventDao.get(event.localId)?.pending == true) create(event)
+                    else Result.success(Unit)
+                }
+                .also { pushIfPending(event.localId) }
         }
 
     /**
@@ -135,11 +141,19 @@ constructor(
         }
 
     /** Puts an event the server refused back in the queue and sends it. */
-    suspend fun retryRefused(localId: String): Result<Unit> {
-        val event = recipeTimelineEventDao.get(localId) ?: return Result.success(Unit)
-        if (event.syncError == null) return Result.success(Unit)
-        recipeTimelineEventDao.upsert(event.copy(pending = true, syncError = null))
-        return syncPendingEvents()
+    suspend fun retryRefused(localId: String): Result<Unit> =
+        withContext(NonCancellable) {
+            val event = recipeTimelineEventDao.get(localId)
+            if (event?.syncError == null) return@withContext Result.success(Unit)
+            recipeTimelineEventDao.upsert(event.copy(pending = true, syncError = null))
+            syncPendingEvents().also { pushIfPending(localId) }
+        }
+
+    /** Removes the entries Mealie refused; they only exist on this phone. */
+    suspend fun discardRefused() = recipeTimelineEventDao.deleteRefused()
+
+    private suspend fun pushIfPending(localId: String) {
+        if (recipeTimelineEventDao.get(localId)?.pending == true) push.schedule()
     }
 
     private suspend fun findOnServer(event: RecipeTimelineEventEntity): RecipeTimelineEventDto? {

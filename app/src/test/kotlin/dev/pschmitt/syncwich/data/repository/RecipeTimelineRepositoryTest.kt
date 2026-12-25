@@ -13,10 +13,13 @@ import dev.pschmitt.syncwich.data.db.entity.RecipeTimelineEventEntity
 import dev.pschmitt.syncwich.di.NetworkModule
 import java.io.IOException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
@@ -27,6 +30,64 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecipeTimelineRepositoryTest {
+
+    private var pushes = 0
+    private val push = TimelinePush { pushes++ }
+
+    @Test
+    fun `an entry that cannot be sent now is pushed later, a sent or refused one is not`() =
+        runTest {
+            suspend fun pushesAfter(failure: Throwable?): Pair<Int, Boolean> {
+                pushes = 0
+                val dao = FakeRecipeTimelineEventDao()
+                val api = FakeTimelineApi(onCreate = { failure?.let { throw it } })
+                RecipeTimelineRepository(api, FakeUsersApi(), dao, push).recordMadeThis("toast")
+                return pushes to dao.getForRecipe("toast").single().pending
+            }
+
+            assertEquals(1 to true, pushesAfter(IOException("offline")))
+            assertEquals(1 to true, pushesAfter(httpError(500)))
+            assertEquals(0 to false, pushesAfter(httpError(404)))
+            assertEquals(0 to false, pushesAfter(null))
+        }
+
+    @Test
+    fun `trying a refused entry again without a connection also pushes it later`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsert(pendingEvent("toast").copy(pending = false, syncError = "Refused"))
+        val offline = FakeTimelineApi(failure = IOException("offline"))
+
+        RecipeTimelineRepository(offline, FakeUsersApi(), dao, push).retryRefused("local-toast")
+
+        assertEquals(1, pushes)
+        assertEquals(1, dao.getPending().size)
+    }
+
+    @Test
+    fun `closing the screen neither stops the request nor loses the push`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        val server = FakeServer(loseReplies = 1, delayMillis = 50)
+        val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao, push)
+
+        val tap = launch { repository.recordMadeThis("toast") }
+        while (dao.getPending().isEmpty()) yield()
+        tap.cancelAndJoin()
+
+        assertEquals(1, server.events.size)
+        assertEquals(1, pushes)
+    }
+
+    @Test
+    fun `discarding removes refused entries and nothing else`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsert(pendingEvent("gone").copy(pending = false, syncError = "Refused"))
+        dao.upsert(pendingEvent("toast"))
+
+        RecipeTimelineRepository(FakeTimelineApi(), FakeUsersApi(), dao, push).discardRefused()
+
+        assertTrue(dao.getForRecipe("gone").isEmpty())
+        assertEquals(1, dao.getPending().size)
+    }
 
     @Test
     fun `the request names its event type, which Mealie requires`() {
@@ -58,7 +119,12 @@ class RecipeTimelineRepositoryTest {
                 timestamp = "2026-12-20T18:00:00Z",
             )
         val repository =
-            RecipeTimelineRepository(FakeTimelineApi(events = listOf(event)), FakeUsersApi(), dao)
+            RecipeTimelineRepository(
+                FakeTimelineApi(events = listOf(event)),
+                FakeUsersApi(),
+                dao,
+                push,
+            )
 
         assertTrue(repository.refreshRecent().isSuccess)
         assertEquals(listOf("server-9"), dao.getForRecipe("recipe-9").map { it.localId })
@@ -67,6 +133,7 @@ class RecipeTimelineRepositoryTest {
                     FakeTimelineApi(failure = IOException("offline")),
                     FakeUsersApi(),
                     dao,
+                    push,
                 )
                 .refreshRecent()
                 .isFailure
@@ -81,6 +148,7 @@ class RecipeTimelineRepositoryTest {
                 FakeTimelineApi(failure = IOException("offline")),
                 FakeUsersApi(),
                 dao,
+                push,
             )
 
         assertTrue(repository.recordMadeThis("recipe-1").isFailure)
@@ -98,7 +166,7 @@ class RecipeTimelineRepositoryTest {
             val dao = FakeRecipeTimelineEventDao()
             val usersApi = FakeUsersApi(fullName = "Ada Lovelace")
             val timelineApi = FakeTimelineApi()
-            val repository = RecipeTimelineRepository(timelineApi, usersApi, dao)
+            val repository = RecipeTimelineRepository(timelineApi, usersApi, dao, push)
 
             assertTrue(repository.recordMadeThis("recipe-1").isSuccess)
 
@@ -123,7 +191,7 @@ class RecipeTimelineRepositoryTest {
                         pending = true,
                     )
             )
-        val repository = RecipeTimelineRepository(FakeTimelineApi(), FakeUsersApi(), dao)
+        val repository = RecipeTimelineRepository(FakeTimelineApi(), FakeUsersApi(), dao, push)
 
         assertTrue(repository.syncPendingEvents().isSuccess)
 
@@ -137,7 +205,7 @@ class RecipeTimelineRepositoryTest {
         val dao = FakeRecipeTimelineEventDao()
         dao.upsertAll(listOf(pendingEvent("deleted"), pendingEvent("toast")))
         val api = FakeTimelineApi(onCreate = { if (it.recipeId == "deleted") throw httpError(404) })
-        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao)
+        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao, push)
 
         assertTrue(repository.syncPendingEvents().isSuccess)
 
@@ -153,7 +221,7 @@ class RecipeTimelineRepositoryTest {
         val dao = FakeRecipeTimelineEventDao()
         dao.upsertAll(listOf(pendingEvent("broken"), pendingEvent("toast")))
         val api = FakeTimelineApi(onCreate = { if (it.recipeId == "broken") throw httpError(500) })
-        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao)
+        val repository = RecipeTimelineRepository(api, FakeUsersApi(), dao, push)
 
         assertTrue(repository.syncPendingEvents().isFailure)
 
@@ -165,7 +233,7 @@ class RecipeTimelineRepositoryTest {
         val dao = FakeRecipeTimelineEventDao()
         val api = FakeTimelineApi(onCreate = { throw httpError(422) })
 
-        RecipeTimelineRepository(api, FakeUsersApi(), dao).recordMadeThis("toast")
+        RecipeTimelineRepository(api, FakeUsersApi(), dao, push).recordMadeThis("toast")
 
         val event = dao.getForRecipe("toast").single()
         assertFalse(event.pending)
@@ -176,7 +244,7 @@ class RecipeTimelineRepositoryTest {
     fun `an event whose reply was lost is not sent a second time`() = runTest {
         val dao = FakeRecipeTimelineEventDao()
         val server = FakeServer(loseReplies = 1)
-        val repository = RecipeTimelineRepository(server, FakeUsersApi("Ada"), dao)
+        val repository = RecipeTimelineRepository(server, FakeUsersApi("Ada"), dao, push)
 
         assertTrue(repository.recordMadeThis("toast").isFailure)
         assertEquals(1, dao.getPending().size)
@@ -195,7 +263,7 @@ class RecipeTimelineRepositoryTest {
         val server = FakeServer(pageSize = 2)
         listOf(5L, 6L, 7L, 1_700_000_000_123, 8L).forEach { server.add("toast", it) }
 
-        RecipeTimelineRepository(server, FakeUsersApi(), dao).syncPendingEvents()
+        RecipeTimelineRepository(server, FakeUsersApi(), dao, push).syncPendingEvents()
 
         assertEquals(5, server.events.size)
         assertEquals("server-4", dao.getForRecipe("toast").single().localId)
@@ -206,7 +274,7 @@ class RecipeTimelineRepositoryTest {
         val dao = FakeRecipeTimelineEventDao(seed = pendingEvent("toast"))
         val server = FakeServer(readFailure = httpError(404))
 
-        val result = RecipeTimelineRepository(server, FakeUsersApi(), dao).syncPendingEvents()
+        val result = RecipeTimelineRepository(server, FakeUsersApi(), dao, push).syncPendingEvents()
 
         assertTrue(result.isFailure)
         assertTrue(server.events.isEmpty())
@@ -217,7 +285,7 @@ class RecipeTimelineRepositoryTest {
     fun `a sync during the first attempt does not send the event as well`() = runTest {
         val dao = FakeRecipeTimelineEventDao()
         val server = FakeServer(delayMillis = 50)
-        val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao)
+        val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao, push)
 
         val tap = async { repository.recordMadeThis("toast") }
         val sync = async { repository.syncPendingEvents() }
@@ -239,7 +307,7 @@ class RecipeTimelineRepositoryTest {
                 )
             )
             val server = FakeServer(deletedRecipe = "deleted")
-            val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao)
+            val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao, push)
 
             repeat(3) { assertTrue(repository.syncPendingEvents().isSuccess) }
 
@@ -254,7 +322,7 @@ class RecipeTimelineRepositoryTest {
         dao.upsert(pendingEvent("toast").copy(pending = false, syncError = "Refused"))
         val server = FakeServer()
 
-        RecipeTimelineRepository(server, FakeUsersApi(), dao).retryRefused("local-toast")
+        RecipeTimelineRepository(server, FakeUsersApi(), dao, push).retryRefused("local-toast")
 
         assertEquals(1, server.events.size)
         assertEquals(null, dao.getForRecipe("toast").single().syncError)
@@ -303,6 +371,10 @@ class RecipeTimelineRepositoryTest {
 
         override suspend fun upsertAll(events: List<RecipeTimelineEventEntity>) {
             events.forEach { upsert(it) }
+        }
+
+        override suspend fun deleteRefused() {
+            state.value = state.value.filterValues { it.syncError == null || it.pending }
         }
 
         override suspend fun delete(localId: String) {

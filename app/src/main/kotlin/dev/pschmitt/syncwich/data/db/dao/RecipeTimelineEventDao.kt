@@ -45,6 +45,9 @@ interface RecipeTimelineEventDao {
     @Query("DELETE FROM recipe_timeline_events WHERE localId = :localId")
     suspend fun delete(localId: String)
 
+    @Query("DELETE FROM recipe_timeline_events WHERE syncError IS NOT NULL AND pending = 0")
+    suspend fun deleteRefused()
+
     /** Swaps a queued event for the server's version of it, never leaving neither or both. */
     @Transaction
     suspend fun replace(localId: String, event: RecipeTimelineEventEntity) {

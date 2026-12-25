@@ -4,6 +4,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
@@ -12,6 +13,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dev.pschmitt.syncwich.data.repository.RecipeRepository
+import dev.pschmitt.syncwich.data.repository.UnsentChangesRepository
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.data.settings.SyncPreferences
 import java.util.concurrent.TimeUnit
@@ -33,6 +35,7 @@ constructor(
     private val workManager: WorkManager,
     private val recipeRepository: RecipeRepository,
     private val settingsRepository: SettingsRepository,
+    private val unsentChangesRepository: UnsentChangesRepository,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -145,6 +148,11 @@ constructor(
         }
     }
 
+    /** Pulling a list also sends what waits, of any kind; without that it only reloads the list. */
+    fun syncIfUnsent() {
+        scope.launch { if (unsentChangesRepository.observe().first().total > 0) syncAll() }
+    }
+
     /**
      * Fetches the photos of what is cached now as soon as there is an unmetered network. Replacing
      * a running pass loses nothing: the new one skips what is already stored.
@@ -215,7 +223,15 @@ internal fun syncRequest(preferences: SyncPreferences, userRequested: Boolean): 
         .build()
 
 internal fun shoppingPushRequest(preferences: SyncPreferences): OneTimeWorkRequest =
-    OneTimeWorkRequestBuilder<ShoppingPushWorker>()
+    pushRequest<ShoppingPushWorker>(preferences)
+
+internal fun timelinePushRequest(preferences: SyncPreferences): OneTimeWorkRequest =
+    pushRequest<TimelinePushWorker>(preferences)
+
+private inline fun <reified W : ListenableWorker> pushRequest(
+    preferences: SyncPreferences
+): OneTimeWorkRequest =
+    OneTimeWorkRequestBuilder<W>()
         .setConstraints(syncConstraints(preferences, userRequested = false))
         .setBackoffCriteria(
             BackoffPolicy.EXPONENTIAL,

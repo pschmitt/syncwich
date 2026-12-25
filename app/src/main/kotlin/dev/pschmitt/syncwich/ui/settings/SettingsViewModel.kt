@@ -13,6 +13,7 @@ import dev.pschmitt.syncwich.data.onboarding.OnboardingValidationException
 import dev.pschmitt.syncwich.data.onboarding.OnboardingValidator
 import dev.pschmitt.syncwich.data.onboarding.PasswordTokenMinter
 import dev.pschmitt.syncwich.data.repository.AccountRepository
+import dev.pschmitt.syncwich.data.repository.RecipeTimelineRepository
 import dev.pschmitt.syncwich.data.repository.UnsentChanges
 import dev.pschmitt.syncwich.data.repository.UnsentChangesRepository
 import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
@@ -68,6 +69,7 @@ constructor(
     private val oidcAuthClient: OidcAuthClient,
     private val usersApi: UsersApi,
     private val syncScheduler: SyncScheduler,
+    private val timelineRepository: RecipeTimelineRepository,
     syncStatusRepository: SyncStatusRepository,
 ) : ViewModel() {
 
@@ -146,6 +148,20 @@ constructor(
                 SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                 UnsentChanges(),
             )
+
+    /** A sync the user asked for that has no connection to run on yet. */
+    val isSyncWaiting: StateFlow<Boolean> =
+        syncStatusRepository.isRefreshWaiting.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            false,
+        )
+
+    fun sendUnsentChanges() = syncScheduler.syncAll()
+
+    fun discardRefusedEntries() {
+        viewModelScope.launch { timelineRepository.discardRefused() }
+    }
 
     fun saveNavigationBarOrder(order: List<String>) {
         viewModelScope.launch { settingsRepository.saveNavigationBarOrder(order) }

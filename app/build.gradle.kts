@@ -192,6 +192,7 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     // A real SQLite and Android's own connection pool, for what fakes cannot show.
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

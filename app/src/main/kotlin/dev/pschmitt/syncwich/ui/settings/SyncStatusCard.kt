@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -11,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material3.Card
@@ -18,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,9 @@ import java.util.concurrent.TimeUnit
 internal fun SyncStatusCard(
     status: SyncStatus,
     unsent: UnsentChanges,
+    isSyncWaiting: Boolean,
+    onSendNow: () -> Unit,
+    onDiscardRefused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
@@ -79,6 +85,15 @@ internal fun SyncStatusCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (isSyncWaiting) {
+                        Text(
+                            "Goes out as soon as there is a connection.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (status.state != SyncStatusState.SYNCING) {
+                        CardAction("Send now", Icons.Filled.CloudUpload, onSendNow)
+                    }
                 }
                 refusedEntriesText(unsent.refusedMadeThis)?.let {
                     Text(
@@ -86,9 +101,24 @@ internal fun SyncStatusCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                    CardAction(
+                        if (unsent.refusedMadeThis == 1) "Remove entry" else "Remove entries",
+                        Icons.Filled.Delete,
+                        onDiscardRefused,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CardAction(text: String, icon: ImageVector, onClick: () -> Unit) {
+    // Lines the icon up with the text above.
+    TextButton(onClick = onClick, modifier = Modifier.offset(x = (-12).dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text)
     }
 }
 

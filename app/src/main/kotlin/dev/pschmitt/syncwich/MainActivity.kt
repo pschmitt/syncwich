@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.data.settings.ThemeMode
 import dev.pschmitt.syncwich.sync.SyncNotifier
 import dev.pschmitt.syncwich.sync.SyncScheduler
+import dev.pschmitt.syncwich.ui.common.LocalSendUnsent
 import dev.pschmitt.syncwich.ui.navigation.Route
 import dev.pschmitt.syncwich.ui.navigation.SyncwichNavHost
 import dev.pschmitt.syncwich.ui.recovery.StartupCrashRecoveryScreen
@@ -60,36 +62,38 @@ class MainActivity : ComponentActivity() {
                 )
             val pendingIntent by incomingIntent.collectAsStateWithLifecycle()
             SyncwichTheme(themeMode = themeMode, fontScale = fontScale) {
-                if (pendingCrash != null) {
-                    StartupCrashRecoveryScreen(
-                        report = pendingCrash!!,
-                        onContinue = {
-                            startupCrashReporter.clear()
-                            pendingCrash = null
-                        },
-                    )
-                } else {
-                    val initialSyncCompleted by
-                        settingsRepository.initialSyncCompleted.collectAsStateWithLifecycle(
-                            initialValue = null
+                CompositionLocalProvider(LocalSendUnsent provides syncScheduler::syncIfUnsent) {
+                    if (pendingCrash != null) {
+                        StartupCrashRecoveryScreen(
+                            report = pendingCrash!!,
+                            onContinue = {
+                                startupCrashReporter.clear()
+                                pendingCrash = null
+                            },
                         )
-                    when {
-                        !settingsRepository.isConfigured ->
-                            SyncwichNavHost(
-                                startDestination = Route.Onboarding,
-                                incomingIntent = pendingIntent,
+                    } else {
+                        val initialSyncCompleted by
+                            settingsRepository.initialSyncCompleted.collectAsStateWithLifecycle(
+                                initialValue = null
                             )
-                        initialSyncCompleted == null -> StartupLoadingScreen()
-                        initialSyncCompleted == true ->
-                            SyncwichNavHost(
-                                startDestination = Route.Home,
-                                incomingIntent = pendingIntent,
-                            )
-                        else ->
-                            SyncwichNavHost(
-                                startDestination = Route.InitialSync,
-                                incomingIntent = pendingIntent,
-                            )
+                        when {
+                            !settingsRepository.isConfigured ->
+                                SyncwichNavHost(
+                                    startDestination = Route.Onboarding,
+                                    incomingIntent = pendingIntent,
+                                )
+                            initialSyncCompleted == null -> StartupLoadingScreen()
+                            initialSyncCompleted == true ->
+                                SyncwichNavHost(
+                                    startDestination = Route.Home,
+                                    incomingIntent = pendingIntent,
+                                )
+                            else ->
+                                SyncwichNavHost(
+                                    startDestination = Route.InitialSync,
+                                    incomingIntent = pendingIntent,
+                                )
+                        }
                     }
                 }
             }

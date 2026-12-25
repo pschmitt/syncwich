@@ -14,6 +14,7 @@ import dev.pschmitt.syncwich.data.crash.CrashReportingController
 import dev.pschmitt.syncwich.data.crash.StartupCrashReporter
 import dev.pschmitt.syncwich.sync.SyncNotifier
 import dev.pschmitt.syncwich.sync.SyncScheduler
+import dev.pschmitt.syncwich.sync.TimelinePushScheduler
 import dev.pschmitt.syncwich.timer.CookTimers
 import javax.inject.Inject
 import okhttp3.OkHttpClient
@@ -26,6 +27,7 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var syncNotifier: SyncNotifier
     @Inject lateinit var syncScheduler: SyncScheduler
+    @Inject lateinit var timelinePushScheduler: TimelinePushScheduler
     @Inject lateinit var backupScheduler: BackupScheduler
     @Inject lateinit var cookTimers: CookTimers
     @Inject lateinit var crashReportingController: CrashReportingController
@@ -65,6 +67,7 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
         syncNotifier.start()
         syncScheduler.schedulePeriodic()
         syncScheduler.scheduleAppStart()
+        timelinePushScheduler.scheduleIfWaiting()
         backupScheduler.schedule()
         cookTimers.restore()
     }

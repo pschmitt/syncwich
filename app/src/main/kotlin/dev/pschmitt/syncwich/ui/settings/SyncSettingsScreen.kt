@@ -35,6 +35,7 @@ fun SyncSettingsScreen(
     val preferences by viewModel.syncPreferences.collectAsStateWithLifecycle()
     val status by viewModel.syncStatus.collectAsStateWithLifecycle()
     val unsent by viewModel.unsentChanges.collectAsStateWithLifecycle()
+    val isSyncWaiting by viewModel.isSyncWaiting.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
@@ -54,7 +55,15 @@ fun SyncSettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { SyncStatusCard(status = status, unsent = unsent) }
+            item {
+                SyncStatusCard(
+                    status = status,
+                    unsent = unsent,
+                    isSyncWaiting = isSyncWaiting,
+                    onSendNow = viewModel::sendUnsentChanges,
+                    onDiscardRefused = viewModel::discardRefusedEntries,
+                )
+            }
             item {
                 SyncToggleRow(
                     title = "Use mobile data",
