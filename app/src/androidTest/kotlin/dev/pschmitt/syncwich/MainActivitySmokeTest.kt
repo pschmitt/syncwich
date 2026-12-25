@@ -34,7 +34,7 @@ class MainActivitySmokeTest {
         check(device.hasObject(By.text("Connect")))
         check(device.hasObject(By.desc("Syncwich app icon")))
 
-        val titleTop = device.findObject(By.text("Connect to Mealie")).visibleBounds.top
+        val iconTop = device.findObject(By.desc("Syncwich app icon")).visibleBounds.top
         // Not the "status_bar_height" resource: the bar is taller on a phone with a camera cutout.
         var statusBarHeight = 0
         activityRule.scenario.onActivity { activity ->
@@ -52,13 +52,13 @@ class MainActivitySmokeTest {
                 .density
 
         // MainActivity uses edge-to-edge, so onboarding's scaffold should apply one status-bar
-        // inset. A second inset from the outer navigation scaffold would push this title beyond
-        // the 120dp content-start budget; keep the lower bound to guard the safety requirement.
-        check(titleTop >= statusBarHeight) {
-            "Onboarding content overlaps the status bar: top=$titleTop, status=$statusBarHeight"
+        // inset. The icon comes first, after a 24dp margin; a second inset from the outer
+        // navigation scaffold would push it beyond the 40dp budget.
+        check(iconTop >= statusBarHeight) {
+            "Onboarding content overlaps the status bar: top=$iconTop, status=$statusBarHeight"
         }
-        check(titleTop < statusBarHeight + (120 * density).roundToInt()) {
-            "Onboarding content has an excessive top inset: top=$titleTop, status=$statusBarHeight"
+        check(iconTop < statusBarHeight + (40 * density).roundToInt()) {
+            "Onboarding content has an excessive top inset: top=$iconTop, status=$statusBarHeight"
         }
     }
 }
