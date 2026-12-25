@@ -54,6 +54,14 @@ interface ShoppingListDao {
     )
     fun observeUnsentCount(): Flow<Int>
 
+    /** The changes of one list that go out on their own; refused items wait for the user. */
+    @Query(
+        "SELECT COUNT(*) FROM shopping_list_items WHERE shoppingListId = :listId " +
+            "AND syncError IS NULL " +
+            "AND (createPending = 1 OR checkedPending = 1 OR deletePending = 1)"
+    )
+    fun observeWaitingCount(listId: String): Flow<Int>
+
     @Upsert suspend fun upsertLists(lists: List<ShoppingListEntity>)
 
     @Upsert suspend fun upsertItems(items: List<ShoppingListItemEntity>)

@@ -16,11 +16,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -41,9 +43,23 @@ fun ShoppingListsScreen(
     modifier: Modifier = Modifier,
     onSettingsClick: () -> Unit = {},
     viewModel: ShoppingListsViewModel = hiltViewModel(),
+    detailViewModel: ShoppingListDetailViewModel = hiltViewModel(),
 ) {
     val lists by viewModel.lists.collectAsStateWithLifecycle()
     val listsLoaded by viewModel.listsLoaded.collectAsStateWithLifecycle()
+    // With a single list there is nothing to choose, so the tab is that list.
+    val onlyList = lists.singleOrNull()
+    if (onlyList != null) {
+        LaunchedEffect(onlyList.id) { detailViewModel.open(onlyList.id) }
+        ShoppingListDetailScreen(
+            onBackClick = null,
+            modifier = modifier,
+            onSettingsClick = onSettingsClick,
+            viewModel = detailViewModel,
+        )
+        return
+    }
+    val openCounts by viewModel.openCounts.collectAsStateWithLifecycle()
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -90,7 +106,11 @@ fun ShoppingListsScreen(
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         items(lists, key = { it.id }) { list ->
-                            ShoppingListRow(list = list, onClick = { onListClick(list.id) })
+                            ShoppingListRow(
+                                list = list,
+                                left = openCounts[list.id],
+                                onClick = { onListClick(list.id) },
+                            )
                             HorizontalDivider()
                         }
                     }
@@ -120,9 +140,21 @@ internal fun shoppingListsEmptyText(loaded: Boolean?, isRefreshing: Boolean): Em
     )
 
 @Composable
-private fun ShoppingListRow(list: ShoppingListEntity, onClick: () -> Unit) {
+private fun ShoppingListRow(list: ShoppingListEntity, left: Int?, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(list.name) },
+        headlineContent = { Text(list.name, style = MaterialTheme.typography.titleMedium) },
+        supportingContent =
+            left?.let {
+                {
+                    Text(
+                        when (it) {
+                            0 -> "Nothing left"
+                            1 -> "1 thing left"
+                            else -> "$it things left"
+                        }
+                    )
+                }
+            },
         leadingContent = { Icon(Icons.Filled.ShoppingCart, contentDescription = null) },
         trailingContent = {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)

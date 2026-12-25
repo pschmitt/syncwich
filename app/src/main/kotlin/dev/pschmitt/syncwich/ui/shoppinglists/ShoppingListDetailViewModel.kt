@@ -3,7 +3,6 @@ package dev.pschmitt.syncwich.ui.shoppinglists
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListEntity
 import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
@@ -13,15 +12,17 @@ import dev.pschmitt.syncwich.ui.common.RefreshState
 import dev.pschmitt.syncwich.ui.common.refreshErrorMessage
 import dev.pschmitt.syncwich.ui.navigation.Route
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** In-screen dialog state for a new item, or for a waiting one when [editedItemId] is set. */
+/** In-screen dialog state for editing an item that was not sent yet. */
 data class ShoppingItemEditorState(
     val isOpen: Boolean = false,
     val editedItemId: String? = null,
@@ -29,16 +30,24 @@ data class ShoppingItemEditorState(
     val errorMessage: String? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ShoppingListDetailViewModel
 @Inject
 constructor(
     private val repository: ShoppingListRepository,
     private val syncScheduler: SyncScheduler,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val listId: String = savedStateHandle.toRoute<Route.ShoppingListDetail>().listId
+    /**
+     * The list of [Route.ShoppingListDetail], or the one the Shopping tab opened with [open] when
+     * there is only one.
+     */
+    private val listIds: StateFlow<String> = savedStateHandle.getStateFlow(LIST_ID_KEY, "")
+    private val listId: String
+        get() = listIds.value
+
     private val _refreshState = MutableStateFlow(RefreshState())
     val refreshState: StateFlow<RefreshState> = _refreshState.asStateFlow()
 
@@ -46,22 +55,34 @@ constructor(
     val itemEditorState: StateFlow<ShoppingItemEditorState> = _itemEditorState.asStateFlow()
 
     val list: StateFlow<ShoppingListEntity?> =
-        repository
-            .observeList(listId)
+        listIds
+            .flatMapLatest(repository::observeList)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val items: StateFlow<List<ShoppingListItemEntity>> =
-        repository
-            .observeItems(listId)
+        listIds
+            .flatMapLatest(repository::observeItems)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Null until the cache answered. */
     val itemsLoaded: StateFlow<Boolean?> =
-        repository
-            .observeItemsLoaded(listId)
+        listIds
+            .flatMapLatest(repository::observeItemsLoaded)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val waitingCount: StateFlow<Int> =
+        listIds
+            .flatMapLatest(repository::observeWaitingCount)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     init {
+        if (listId.isNotEmpty()) refresh()
+    }
+
+    /** Shows [id] when this screen was not opened for a list of its own. */
+    fun open(id: String) {
+        if (listId == id) return
+        savedStateHandle[LIST_ID_KEY] = id
         refresh()
     }
 
@@ -96,8 +117,9 @@ constructor(
 
     fun retryItem(itemId: String) = change { repository.retryItem(itemId) }
 
-    fun startAddItem() {
-        _itemEditorState.value = ShoppingItemEditorState(isOpen = true)
+    /** Adds what was typed; a comma starts another item, as in "milk, 2 onions". */
+    fun addItems(input: String) = change {
+        newItemTexts(input).forEach { repository.addItem(listId, it) }
     }
 
     fun startEditItem(item: ShoppingListItemEntity) {
@@ -115,6 +137,7 @@ constructor(
 
     fun confirmItemEditor() {
         val state = _itemEditorState.value
+        if (state.editedItemId == null) return
         val text = state.display.trim()
         if (text.isEmpty()) {
             _itemEditorState.update { it.copy(errorMessage = "Enter an item") }
@@ -122,8 +145,16 @@ constructor(
         }
         dismissItemEditor()
         change {
-            if (state.editedItemId == null) repository.addItem(listId, text)
-            else repository.editWaitingItem(state.editedItemId, text)
+            repository.editWaitingItem(state.editedItemId, text)
         }
     }
+
+    private companion object {
+        /** The name of the route's argument, see [Route.ShoppingListDetail.listId]. */
+        const val LIST_ID_KEY = "listId"
+    }
 }
+
+/** Splits at commas, but not inside a number such as "1,5 l milk". */
+internal fun newItemTexts(input: String): List<String> =
+    input.split(Regex(""",(?!\d)|\n""")).map(String::trim).filter(String::isNotEmpty)

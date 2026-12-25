@@ -64,6 +64,9 @@ constructor(
     fun observeItems(listId: String): Flow<List<ShoppingListItemEntity>> =
         shoppingListDao.observeItems(listId)
 
+    /** How many changes of this list wait to be sent, removed items included. */
+    fun observeWaitingCount(listId: String): Flow<Int> = shoppingListDao.observeWaitingCount(listId)
+
     /**
      * Fetches every page of `/api/households/shopping/lists` and replaces the cached list-of-lists.
      * Deliberately does *not* touch any list's cached items - see
