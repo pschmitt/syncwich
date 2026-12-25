@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -18,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.syncwich.data.repository.UnsentChanges
 import dev.pschmitt.syncwich.sync.SyncStatus
@@ -40,27 +44,18 @@ internal fun SyncStatusCard(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            when (status.state) {
-                SyncStatusState.SYNCING ->
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                SyncStatusState.ERROR,
-                SyncStatusState.STALE,
-                SyncStatusState.NEVER_SYNCED ->
-                    Icon(
-                        if (status.hasCachedData) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
-                        contentDescription = null,
-                        tint =
-                            if (status.hasCachedData) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp),
-                    )
-                SyncStatusState.SYNCED ->
-                    Icon(
-                        Icons.Filled.CloudDone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
+            val icon = syncStatusIcon(status, unsent)
+            if (icon == null) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint =
+                        if (icon == Icons.Filled.SyncProblem) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -84,10 +79,32 @@ internal fun SyncStatusCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                refusedEntriesText(unsent.refusedMadeThis)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }
 }
+
+/** The tick only stands for "everything is on both sides"; null while syncing. */
+internal fun syncStatusIcon(status: SyncStatus, unsent: UnsentChanges): ImageVector? =
+    when (status.state) {
+        SyncStatusState.SYNCING -> null
+        SyncStatusState.ERROR -> Icons.Filled.SyncProblem
+        SyncStatusState.STALE -> Icons.Filled.History
+        SyncStatusState.NEVER_SYNCED -> Icons.Filled.CloudOff
+        SyncStatusState.SYNCED ->
+            when {
+                unsent.total > 0 -> Icons.Filled.CloudUpload
+                unsent.refusedMadeThis > 0 -> Icons.Filled.SyncProblem
+                else -> Icons.Filled.CloudDone
+            }
+    }
 
 internal fun syncStatusHeadline(status: SyncStatus): String =
     when (status.state) {

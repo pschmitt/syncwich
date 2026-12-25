@@ -1,13 +1,44 @@
 package dev.pschmitt.syncwich.sync
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.SyncProblem
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
 import dev.pschmitt.syncwich.ui.settings.formatRelativeSyncTime
 import dev.pschmitt.syncwich.ui.settings.syncStatusDetails
 import dev.pschmitt.syncwich.ui.settings.syncStatusHeadline
+import dev.pschmitt.syncwich.ui.settings.syncStatusIcon
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyncStatusTest {
+
+    @Test
+    fun `the tick is only shown when nothing is left to send`() {
+        val synced =
+            resolveSyncStatus(
+                isSyncing = false,
+                lastSyncAt = 10_000L,
+                errorMessage = null,
+                nowMillis = 20_000L,
+            )
+        assertEquals(Icons.Filled.CloudDone, syncStatusIcon(synced, UnsentChanges()))
+        assertEquals(Icons.Filled.CloudUpload, syncStatusIcon(synced, UnsentChanges(shopping = 1)))
+        assertEquals(
+            Icons.Filled.SyncProblem,
+            syncStatusIcon(synced, UnsentChanges(refusedMadeThis = 1)),
+        )
+        val failed =
+            resolveSyncStatus(
+                isSyncing = false,
+                lastSyncAt = 10_000L,
+                errorMessage = "Server unavailable",
+                nowMillis = 20_000L,
+            )
+        assertEquals(Icons.Filled.SyncProblem, syncStatusIcon(failed, UnsentChanges()))
+    }
 
     @Test
     fun `running sync takes precedence over an older error`() {
