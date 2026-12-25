@@ -21,6 +21,8 @@ import dev.pschmitt.syncwich.data.settings.SettingsRepository
 import dev.pschmitt.syncwich.data.settings.SyncPreferences
 import dev.pschmitt.syncwich.data.settings.ThemeMode
 import dev.pschmitt.syncwich.sync.SyncScheduler
+import dev.pschmitt.syncwich.sync.SyncStatus
+import dev.pschmitt.syncwich.sync.SyncStatusRepository
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,7 +68,15 @@ constructor(
     private val oidcAuthClient: OidcAuthClient,
     private val usersApi: UsersApi,
     private val syncScheduler: SyncScheduler,
+    syncStatusRepository: SyncStatusRepository,
 ) : ViewModel() {
+
+    val syncStatus: StateFlow<SyncStatus> =
+        syncStatusRepository.status.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            SyncStatus(),
+        )
 
     val credentials: StateFlow<MealieCredentials> = settingsRepository.credentials
 

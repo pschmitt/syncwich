@@ -1,8 +1,8 @@
 package dev.pschmitt.syncwich.sync
 
-import dev.pschmitt.syncwich.ui.home.formatRelativeSyncTime
-import dev.pschmitt.syncwich.ui.home.syncStatusDetails
-import dev.pschmitt.syncwich.ui.home.syncStatusHeadline
+import dev.pschmitt.syncwich.ui.settings.formatRelativeSyncTime
+import dev.pschmitt.syncwich.ui.settings.syncStatusDetails
+import dev.pschmitt.syncwich.ui.settings.syncStatusHeadline
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Test

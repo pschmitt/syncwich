@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
@@ -31,8 +35,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -155,124 +161,142 @@ internal fun HomeContent(
     val plan = uiState.plan
     val cookedLately = uiState.recentlyCookedRecipes.filterNot { it.lastMade.isNullOrBlank() }
     val side = Modifier.padding(horizontal = 20.dp)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("home-content"),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
-            TonightHero(
-                plan = plan,
-                serverUrl = uiState.serverUrl,
-                isSyncing = uiState.syncStatus.state == SyncStatusState.SYNCING,
-                notice = uiState.syncNotice,
-                isPlanning = isPlanning,
-                onMealClick = onMealClick,
-                onCookClick = onCookClick,
-                onPick = { onPick(plan.today) },
-                onSettingsClick = onSettingsClick,
-                onSyncNoticeClick = onSyncNoticeClick,
-            )
-        }
-        uiState.waitingMessage?.let { message -> item { RefreshWaitingBanner(message) } }
-        if (uiState.refreshState.errorMessage != null) {
+    val listState = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
+    Box {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().testTag("home-content"),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
             item {
-                RefreshErrorBanner(
-                    errorMessage = uiState.refreshState.errorMessage,
-                    onRetry = onRefresh,
-                )
-            }
-        }
-        uiState.shopping?.let { hint ->
-            item {
-                ShoppingHintRow(
-                    hint = hint,
-                    onClick = { onShoppingListClick(hint.listId) },
-                    modifier = side,
-                )
-            }
-        }
-        if (uiState.allRecipes.isEmpty() && !uiState.refreshState.isRefreshing) {
-            item {
-                Text(
-                    "Your recipes show up here once they are loaded from Mealie. Pull down to " +
-                        "load them now.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = side,
-                )
-            }
-        }
-        if (plan.dinner == null && cookedLately.isNotEmpty()) {
-            item {
-                CookedLately(
-                    recipes = cookedLately.take(COOKED_LATELY_LIMIT),
+                TonightHero(
+                    plan = plan,
                     serverUrl = uiState.serverUrl,
-                    today = plan.today,
+                    isSyncing = uiState.syncStatus.state == SyncStatusState.SYNCING,
+                    notice = uiState.syncNotice,
+                    isPlanning = isPlanning,
+                    onMealClick = onMealClick,
+                    onCookClick = onCookClick,
+                    onPick = { onPick(plan.today) },
+                    onSettingsClick = onSettingsClick,
+                    onSyncNoticeClick = onSyncNoticeClick,
+                )
+            }
+            uiState.waitingMessage?.let { message -> item { RefreshWaitingBanner(message) } }
+            if (uiState.refreshState.errorMessage != null) {
+                item {
+                    RefreshErrorBanner(
+                        errorMessage = uiState.refreshState.errorMessage,
+                        onRetry = onRefresh,
+                    )
+                }
+            }
+            uiState.shopping?.let { hint ->
+                item {
+                    ShoppingHintRow(
+                        hint = hint,
+                        onClick = { onShoppingListClick(hint.listId) },
+                        modifier = side,
+                    )
+                }
+            }
+            if (uiState.allRecipes.isEmpty() && !uiState.refreshState.isRefreshing) {
+                item {
+                    Text(
+                        if (uiState.syncStatus.lastSyncAt == null) {
+                            "Your recipes show up here once they are loaded from Mealie. Pull " +
+                                "down to load them now."
+                        } else {
+                            "There are no recipes in Mealie yet. Add the first one on the " +
+                                "Recipes page."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = side,
+                    )
+                }
+            }
+            if (plan.dinner == null && cookedLately.isNotEmpty()) {
+                item {
+                    CookedLately(
+                        recipes = cookedLately.take(COOKED_LATELY_LIMIT),
+                        serverUrl = uiState.serverUrl,
+                        today = plan.today,
+                        enabled = !isPlanning,
+                        onPlan = onPlanTonight,
+                        modifier = side,
+                    )
+                }
+            }
+            item {
+                RestOfTheWeek(
+                    plan = plan,
                     enabled = !isPlanning,
-                    onPlan = onPlanTonight,
+                    onMealClick = onMealClick,
+                    onPick = onPick,
+                    onMealPlanClick = onMealPlanClick,
                     modifier = side,
                 )
             }
+            if (uiState.recentlyViewedRecipes.isNotEmpty()) {
+                item {
+                    RecipeSection(
+                        title = "Recently viewed",
+                        icon = Icons.Filled.History,
+                        iconTestTag = "recently-viewed",
+                        recipes = uiState.recentlyViewedRecipes,
+                        serverUrl = uiState.serverUrl,
+                        onRecipeClick = onRecipeClick,
+                        onSeeAll = onRecipesClick,
+                    )
+                }
+            }
+            if (uiState.recentlyAddedRecipes.isNotEmpty()) {
+                item {
+                    RecipeSection(
+                        title = "Recently added",
+                        icon = Icons.Filled.NewReleases,
+                        iconTestTag = "recently-added",
+                        recipes = uiState.recentlyAddedRecipes,
+                        serverUrl = uiState.serverUrl,
+                        onRecipeClick = onRecipeClick,
+                        onSeeAll = onRecipesClick,
+                    )
+                }
+            }
+            if (plan.dinner != null && cookedLately.isNotEmpty()) {
+                item {
+                    RecipeSection(
+                        title = "Cooked lately",
+                        icon = Icons.Filled.RestaurantMenu,
+                        iconTestTag = "cooked-recently",
+                        recipes = cookedLately,
+                        serverUrl = uiState.serverUrl,
+                        onRecipeClick = onRecipeClick,
+                        onSeeAll = onRecipesClick,
+                    )
+                }
+            }
+            if (uiState.favoriteRecipes.isNotEmpty()) {
+                item {
+                    FavoriteSection(
+                        recipes = uiState.favoriteRecipes,
+                        serverUrl = uiState.serverUrl,
+                        onRecipeClick = onRecipeClick,
+                        onOpenFavorites = onFavoritesClick,
+                    )
+                }
+            }
         }
-        item {
-            RestOfTheWeek(
-                plan = plan,
-                enabled = !isPlanning,
-                onMealClick = onMealClick,
-                onPick = onPick,
-                onMealPlanClick = onMealPlanClick,
-                modifier = side,
+        // Keeps the clock readable once text scrolls behind it.
+        if (isScrolled) {
+            Spacer(
+                Modifier.fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
             )
-        }
-        if (uiState.recentlyViewedRecipes.isNotEmpty()) {
-            item {
-                RecipeSection(
-                    title = "Recently viewed",
-                    icon = Icons.Filled.History,
-                    iconTestTag = "recently-viewed",
-                    recipes = uiState.recentlyViewedRecipes,
-                    serverUrl = uiState.serverUrl,
-                    onRecipeClick = onRecipeClick,
-                    onSeeAll = onRecipesClick,
-                )
-            }
-        }
-        if (uiState.recentlyAddedRecipes.isNotEmpty()) {
-            item {
-                RecipeSection(
-                    title = "Recently added",
-                    icon = Icons.Filled.NewReleases,
-                    iconTestTag = "recently-added",
-                    recipes = uiState.recentlyAddedRecipes,
-                    serverUrl = uiState.serverUrl,
-                    onRecipeClick = onRecipeClick,
-                    onSeeAll = onRecipesClick,
-                )
-            }
-        }
-        if (plan.dinner != null && cookedLately.isNotEmpty()) {
-            item {
-                RecipeSection(
-                    title = "Cooked lately",
-                    icon = Icons.Filled.RestaurantMenu,
-                    iconTestTag = "cooked-recently",
-                    recipes = cookedLately,
-                    serverUrl = uiState.serverUrl,
-                    onRecipeClick = onRecipeClick,
-                    onSeeAll = onRecipesClick,
-                )
-            }
-        }
-        if (uiState.favoriteRecipes.isNotEmpty()) {
-            item {
-                FavoriteSection(
-                    recipes = uiState.favoriteRecipes,
-                    serverUrl = uiState.serverUrl,
-                    onRecipeClick = onRecipeClick,
-                    onOpenFavorites = onFavoritesClick,
-                )
-            }
         }
     }
 }

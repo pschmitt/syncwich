@@ -1,4 +1,4 @@
-package dev.pschmitt.syncwich.ui.home
+package dev.pschmitt.syncwich.ui.settings
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.pschmitt.syncwich.data.repository.UnsentChanges
 import dev.pschmitt.syncwich.sync.SyncStatus
 import dev.pschmitt.syncwich.sync.SyncStatusState
 import java.time.Instant
@@ -27,10 +28,11 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.concurrent.TimeUnit
 
-/** Persistent Home feedback for the cache refresh; it never gates or replaces Room content. */
+/** How the last sync went. The start page only mentions sync when it needs attention. */
 @Composable
-fun HomeSyncStatusCard(
+internal fun SyncStatusCard(
     status: SyncStatus,
+    unsent: UnsentChanges,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
@@ -68,6 +70,13 @@ fun HomeSyncStatusCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (unsent.total > 0) {
+                    Text(
+                        unsentChangesText(unsent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

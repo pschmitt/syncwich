@@ -2500,7 +2500,8 @@ made to a live server.
       pick one. Everything comes from the cached meal plan
 - [x] A hint counts the open shopping items that tonight's recipe needs
 - [x] The rest of the week, with a "+" for open days; planning needs a connection, and says so
-- [x] Sync only shows when something waits, was refused, or the data is from another day
+- [x] Sync only shows when something waits, was refused, or the data is from another day. The status
+      card is now in the sync settings, where that label leads
 - [x] Recently viewed, recently added, and favorite recipes stay below
 
 ## SW-156: A shopping list for one thumb
