@@ -2,6 +2,7 @@ package dev.pschmitt.syncwich.ui.navigation
 
 import android.content.Intent
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -45,6 +46,7 @@ import dev.pschmitt.syncwich.ui.organizers.ToolEditorScreen
 import dev.pschmitt.syncwich.ui.organizers.ToolsScreen
 import dev.pschmitt.syncwich.ui.recipeautomations.RecipeAutomationEditorScreen
 import dev.pschmitt.syncwich.ui.recipeautomations.RecipeAutomationsScreen
+import dev.pschmitt.syncwich.ui.recipes.CookScreen
 import dev.pschmitt.syncwich.ui.recipes.FavoritesScreen
 import dev.pschmitt.syncwich.ui.recipes.RecipeDetailScreen
 import dev.pschmitt.syncwich.ui.recipes.RecipeEditorScreen
@@ -53,6 +55,7 @@ import dev.pschmitt.syncwich.ui.recipes.RecipesScreen
 import dev.pschmitt.syncwich.ui.settings.ConnectionSettingsScreen
 import dev.pschmitt.syncwich.ui.settings.DataManagementScreen
 import dev.pschmitt.syncwich.ui.settings.LibrariesScreen
+import dev.pschmitt.syncwich.ui.settings.SettingsCategory
 import dev.pschmitt.syncwich.ui.settings.SettingsCategoryScreen
 import dev.pschmitt.syncwich.ui.settings.SettingsScreen
 import dev.pschmitt.syncwich.ui.shoppinglists.ShoppingListDetailScreen
@@ -94,7 +97,7 @@ internal fun navigateToTopLevelRoot(
 
 private val topLevelNavItems =
     listOf(
-        TopLevelNavItem(TopLevelDestination.HOME, "Home"),
+        TopLevelNavItem(TopLevelDestination.HOME, "Tonight"),
         TopLevelNavItem(TopLevelDestination.RECIPES, "Recipes"),
         TopLevelNavItem(TopLevelDestination.FAVORITES, "Favorites"),
         TopLevelNavItem(TopLevelDestination.MEAL_PLAN, "Meal Plan"),
@@ -183,7 +186,10 @@ fun SyncwichNavHost(
                 currentDestination?.hasRoute(Route.Onboarding::class) == true ||
                     currentDestination?.hasRoute(Route.InitialSync::class) == true
 
-            if (!onOnboarding) {
+            // Cooking takes the whole screen: large targets, and nothing to hit by accident.
+            val onCooking = currentDestination?.hasRoute(Route.Cook::class) == true
+
+            if (!onOnboarding && !onCooking) {
                 NavigationBar {
                     resolvedTopLevelNavItems.forEach { item ->
                         val selected =
@@ -237,7 +243,8 @@ fun SyncwichNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.padding(innerPadding),
+            // Consumed, so that no screen adds the space of the navigation bar a second time.
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
             composable<Route.Onboarding> {
                 OnboardingScreen(
@@ -271,6 +278,18 @@ fun SyncwichNavHost(
                     onRecipesClick = { navController.navigate(Route.Recipes) },
                     onFavoritesClick = { navController.navigate(Route.Favorites) },
                     onSettingsClick = { navController.navigate(Route.Settings) },
+                    onMealClick = openRecipe,
+                    onCookClick = { recipeId, slug ->
+                        recipeHistoryViewModel.recordOpen(recipeId)
+                        navController.navigate(Route.Cook(recipeId, slug))
+                    },
+                    onShoppingListClick = { listId ->
+                        navController.navigate(Route.ShoppingListDetail(listId))
+                    },
+                    onMealPlanClick = { navController.navigate(Route.MealPlan) },
+                    onSyncNoticeClick = {
+                        navController.navigate(Route.SettingsCategory(SettingsCategory.Sync))
+                    },
                 )
             }
             composable<Route.Recipes> {
@@ -497,6 +516,9 @@ fun SyncwichNavHost(
                     onOpenTimeline = { recipeId ->
                         navController.navigate(Route.RecipeTimeline(recipeId))
                     },
+                    onCookClick = { recipeId, slug, servings ->
+                        navController.navigate(Route.Cook(recipeId, slug, servings))
+                    },
                     onDeleted = { navController.popBackStack() },
                     onOpenCookbook = { cookbookId ->
                         navController.navigate(Route.CookbookDetail(cookbookId))
@@ -510,6 +532,7 @@ fun SyncwichNavHost(
                     },
                 )
             }
+            composable<Route.Cook> { CookScreen(onClose = { navController.popBackStack() }) }
             composable<Route.RecipeEditor> {
                 RecipeEditorScreen(
                     onSaved = { navController.popBackStack() },

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Label
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -67,19 +70,22 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +122,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -131,15 +138,16 @@ import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.MarkdownTypography
 import dev.pschmitt.syncwich.data.api.dto.RecipeDetailDto
-import dev.pschmitt.syncwich.data.api.dto.RecipeIngredientDto
 import dev.pschmitt.syncwich.data.api.dto.RecipeInstructionDto
 import dev.pschmitt.syncwich.data.api.dto.RecipeNoteDto
 import dev.pschmitt.syncwich.data.api.dto.RecipeNutritionDto
 import dev.pschmitt.syncwich.data.db.entity.CookbookEntity
 import dev.pschmitt.syncwich.data.image.RecipeImageReference
 import dev.pschmitt.syncwich.data.image.isSafeRecipeImageUrl
+import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,13 +162,28 @@ fun RecipeDetailScreen(
     onEditClick: (recipeId: String, slug: String) -> Unit = { _, _ -> },
     onDeleted: () -> Unit = {},
     onEditIngredient: (String) -> Unit = {},
+    onCookClick: (recipeId: String, slug: String, servings: Float) -> Unit = { _, _, _ -> },
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
     val deleteState by viewModel.deleteState.collectAsStateWithLifecycle()
     val loadedState = uiState as? RecipeDetailUiState.Loaded
-    val title = loadedState?.recipe?.name ?: "Recipe"
+    val shoppingLists by viewModel.shoppingLists.collectAsStateWithLifecycle()
+    var chosenServings by rememberSaveable { mutableStateOf<Double?>(null) }
+    val servings = chosenServings ?: loadedState?.recipe?.recipeServings?.takeIf { it > 0 } ?: 1.0
+    var shoppingSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var addedMessage by remember { mutableStateOf<String?>(null) }
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    // Over the picture the bar has no background of its own, further down it names the recipe.
+    val pastHeader by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 500
+        }
+    }
+    val title = if (loadedState == null) "Recipe" else loadedState.recipe.name
+    val page = MaterialTheme.colorScheme.secondaryContainer
+    val onPage = MaterialTheme.colorScheme.onSecondaryContainer
     var overflowExpanded by remember { mutableStateOf(false) }
     var deleteDialogVisible by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -169,17 +192,48 @@ fun RecipeDetailScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = page,
+        contentColor = onPage,
+        bottomBar = {
+            if (loadedState != null) {
+                RecipeActionBar(
+                    recipe = loadedState.recipe,
+                    message = addedMessage,
+                    onMessageShown = { addedMessage = null },
+                    onCookClick = {
+                        onCookClick(
+                            loadedState.recipe.id,
+                            loadedState.recipe.slug,
+                            servings.toFloat(),
+                        )
+                    },
+                    onShoppingClick = { shoppingSheetVisible = true },
+                )
+            }
+        },
         topBar = {
+            val overPicture = loadedState != null && !pastHeader
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    if (!overPicture) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (overPicture) Color.Transparent else page,
+                        titleContentColor = onPage,
+                        navigationIconContentColor = onPage,
+                        actionIconContentColor = onPage,
+                    ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    BarButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
                     if (loadedState != null) {
-                        IconButton(
+                        BarButton(
                             enabled = deleteState !is RecipeDeleteUiState.Deleting,
                             onClick = {
                                 onEditClick(loadedState.recipe.id, loadedState.recipe.slug)
@@ -188,7 +242,7 @@ fun RecipeDetailScreen(
                             Icon(Icons.Filled.Edit, contentDescription = "Edit recipe")
                         }
                         Box {
-                            IconButton(onClick = { overflowExpanded = true }) {
+                            BarButton(onClick = { overflowExpanded = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "More actions")
                             }
                             RecipeOverflowMenu(
@@ -234,7 +288,13 @@ fun RecipeDetailScreen(
         PullToRefreshBox(
             isRefreshing = refreshState.isRefreshing,
             onRefresh = viewModel::refresh,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            // The picture of a loaded recipe reaches up behind the bar.
+            modifier =
+                Modifier.fillMaxSize()
+                    .padding(
+                        top = if (loadedState == null) innerPadding.calculateTopPadding() else 0.dp,
+                        bottom = innerPadding.calculateBottomPadding(),
+                    ),
         ) {
             when (val state = uiState) {
                 is RecipeDetailUiState.Loading -> {
@@ -257,36 +317,63 @@ fun RecipeDetailScreen(
                     )
                 }
                 is RecipeDetailUiState.Loaded -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        RefreshErrorBanner(
-                            errorMessage =
-                                (deleteState as? RecipeDeleteUiState.Failed)?.message
-                                    ?: state.refreshError,
-                            onRetry =
-                                if (deleteState is RecipeDeleteUiState.Failed) {
-                                    viewModel::retryDelete
-                                } else {
-                                    viewModel::refresh
-                                },
-                        )
-                        RecipeDetailContent(
-                            recipe = state.recipe,
-                            imageIndex = state.imageIndex,
-                            actions = state.actions,
-                            completedStepIndexes = state.completedStepIndexes,
-                            cookbooks = state.cookbooks,
-                            ingredientChecklistEnabled = state.ingredientChecklistEnabled,
-                            onStepCompleted = viewModel::setStepCompleted,
-                            onOpenCookbook = onOpenCookbook,
-                            onOpenTag = onOpenTag,
-                            onOpenCategory = onOpenCategory,
-                            onEditIngredient = onEditIngredient,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    RecipeDetailContent(
+                        recipe = state.recipe,
+                        imageIndex = state.imageIndex,
+                        actions = state.actions,
+                        completedStepIndexes = state.completedStepIndexes,
+                        cookbooks = state.cookbooks,
+                        ingredientChecklistEnabled = state.ingredientChecklistEnabled,
+                        onStepCompleted = viewModel::setStepCompleted,
+                        onOpenCookbook = onOpenCookbook,
+                        onOpenTag = onOpenTag,
+                        onOpenCategory = onOpenCategory,
+                        onEditIngredient = onEditIngredient,
+                        servings = servings,
+                        onServingsChange = { chosenServings = it },
+                        cookedOn = state.cookedOn,
+                        listState = listState,
+                        topPadding = innerPadding.calculateTopPadding(),
+                        banner = {
+                            RefreshErrorBanner(
+                                errorMessage =
+                                    (deleteState as? RecipeDeleteUiState.Failed)?.message
+                                        ?: state.refreshError,
+                                onRetry =
+                                    if (deleteState is RecipeDeleteUiState.Failed) {
+                                        viewModel::retryDelete
+                                    } else {
+                                        viewModel::refresh
+                                    },
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }
+    }
+
+    if (shoppingSheetVisible && loadedState != null) {
+        AddToShoppingSheet(
+            items =
+                loadedState.recipe.recipeIngredient
+                    .mapNotNull {
+                        ingredientLine(
+                            it,
+                            servingsFactor(loadedState.recipe.recipeServings, servings),
+                        )
+                    }
+                    .map(::shoppingText),
+            lists = shoppingLists,
+            onAdd = { list, items ->
+                shoppingSheetVisible = false
+                viewModel.addToShoppingList(list.id, items)
+                val things = if (items.size == 1) "1 thing" else "${items.size} things"
+                addedMessage = "$things added to ${list.name}"
+            },
+            onDismiss = { shoppingSheetVisible = false },
+        )
     }
 
     if (deleteDialogVisible && loadedState != null) {
@@ -430,6 +517,12 @@ internal fun RecipeDetailContent(
     onOpenCategory: (String) -> Unit = {},
     onEditIngredient: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    servings: Double = recipe.recipeServings?.takeIf { it > 0 } ?: 1.0,
+    onServingsChange: (Double) -> Unit = {},
+    cookedOn: List<LocalDate> = emptyList(),
+    listState: LazyListState = rememberLazyListState(),
+    topPadding: Dp = 0.dp,
+    banner: @Composable () -> Unit = {},
 ) {
     val imageUrl = imageIndex.coverUrl
     val viewerImages =
@@ -437,11 +530,11 @@ internal fun RecipeDetailContent(
     var viewerPage by rememberSaveable { mutableStateOf<Int?>(null) }
     var stepsFullScreen by rememberSaveable { mutableStateOf(false) }
 
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding =
+            PaddingValues(top = if (imageUrl == null) topPadding else 0.dp, bottom = 24.dp),
     ) {
         if (imageUrl != null) {
             item {
@@ -457,18 +550,71 @@ internal fun RecipeDetailContent(
             }
         }
 
-        if (
-            recipe.recipeCategory.isNotEmpty() || recipe.tags.isNotEmpty() || cookbooks.isNotEmpty()
-        ) {
+        item { banner() }
+        item {
+            RecipeHeading(
+                recipe = recipe,
+                cookedOn = cookedOn,
+                servings = servings,
+                onServingsChange = onServingsChange,
+            )
+        }
+        if (recipe.recipeIngredient.isNotEmpty()) {
             item {
-                RecipeMetadataCard(
-                    categories = recipe.recipeCategory,
-                    tags = recipe.tags,
-                    cookbooks = cookbooks,
-                    onOpenCategory = onOpenCategory,
-                    onOpenTag = onOpenTag,
-                    onOpenCookbook = onOpenCookbook,
-                )
+                val factor = servingsFactor(recipe.recipeServings, servings)
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    recipe.recipeIngredient.forEach { ingredient ->
+                        ingredientLine(ingredient, factor)?.let { line ->
+                            IngredientRow(
+                                line = line,
+                                checklistEnabled = ingredientChecklistEnabled,
+                                onLongPress = {
+                                    onEditIngredient(ingredient.food?.name ?: line.name)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (recipe.recipeInstructions.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Column {
+                        SectionHeader(
+                            icon = Icons.AutoMirrored.Filled.ListAlt,
+                            title = "Steps",
+                            action = {
+                                IconButton(onClick = { stepsFullScreen = true }) {
+                                    Icon(
+                                        Icons.Filled.Fullscreen,
+                                        contentDescription = "Open steps full screen",
+                                    )
+                                }
+                            },
+                        )
+                        recipe.recipeInstructions.forEachIndexed { index, instruction ->
+                            InstructionRow(
+                                number = index + 1,
+                                completed = index in completedStepIndexes,
+                                instruction = instruction,
+                                imageReferences =
+                                    imageIndex.instructionReferences.getOrNull(index).orEmpty(),
+                                linkedNotes = linkedNotesFor(instruction, recipe.notes),
+                                onCompletedChange = { onStepCompleted(index, it) },
+                                onImageClick = {
+                                    viewerPage =
+                                        viewerImages
+                                            .indexOfFirst { image -> image.url == it }
+                                            .coerceAtLeast(0)
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -533,62 +679,18 @@ internal fun RecipeDetailContent(
             }
         }
 
-        if (recipe.recipeIngredient.isNotEmpty()) {
+        if (
+            recipe.recipeCategory.isNotEmpty() || recipe.tags.isNotEmpty() || cookbooks.isNotEmpty()
+        ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column {
-                        SectionHeader(icon = Icons.Filled.Checklist, title = "Ingredients")
-                        recipe.recipeIngredient.forEach { ingredient ->
-                            IngredientRow(
-                                ingredient,
-                                checklistEnabled = ingredientChecklistEnabled,
-                                onLongPress = onEditIngredient,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (recipe.recipeInstructions.isNotEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column {
-                        SectionHeader(
-                            icon = Icons.AutoMirrored.Filled.ListAlt,
-                            title = "Steps",
-                            action = {
-                                IconButton(onClick = { stepsFullScreen = true }) {
-                                    Icon(
-                                        Icons.Filled.Fullscreen,
-                                        contentDescription = "Open steps full screen",
-                                    )
-                                }
-                            },
-                        )
-                        recipe.recipeInstructions.forEachIndexed { index, instruction ->
-                            InstructionRow(
-                                number = index + 1,
-                                completed = index in completedStepIndexes,
-                                instruction = instruction,
-                                imageReferences =
-                                    imageIndex.instructionReferences.getOrNull(index).orEmpty(),
-                                linkedNotes = linkedNotesFor(instruction, recipe.notes),
-                                onCompletedChange = { onStepCompleted(index, it) },
-                                onImageClick = {
-                                    viewerPage =
-                                        viewerImages
-                                            .indexOfFirst { image -> image.url == it }
-                                            .coerceAtLeast(0)
-                                },
-                            )
-                        }
-                    }
-                }
+                RecipeMetadataCard(
+                    categories = recipe.recipeCategory,
+                    tags = recipe.tags,
+                    cookbooks = cookbooks,
+                    onOpenCategory = onOpenCategory,
+                    onOpenTag = onOpenTag,
+                    onOpenCookbook = onOpenCookbook,
+                )
             }
         }
 
@@ -666,11 +768,9 @@ internal fun RecipeTitleImage(
     globalRating: Double? = null,
     onClick: () -> Unit,
 ) {
-    Card(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("recipe-title-image-card")
+    Surface(
+        shape = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp),
+        modifier = Modifier.fillMaxWidth().testTag("recipe-title-image-card"),
     ) {
         Box {
             AsyncImage(
@@ -678,7 +778,7 @@ internal fun RecipeTitleImage(
                 contentDescription = recipeName,
                 contentScale = ContentScale.Crop,
                 modifier =
-                    Modifier.fillMaxWidth().height(220.dp).clickable(onClick = onClick).semantics {
+                    Modifier.fillMaxWidth().height(300.dp).clickable(onClick = onClick).semantics {
                         contentDescription = "Open recipe images"
                     },
             )
@@ -878,7 +978,7 @@ private fun RecipeRatingDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { IconTextButton("Done", Icons.Filled.Check, onDismiss) },
     )
 }
 
@@ -919,10 +1019,10 @@ internal fun RecipeDeleteConfirmationDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !isDeleting, onClick = onConfirm) { Text("Delete") }
+            IconTextButton("Delete", Icons.Filled.Delete, onConfirm, enabled = !isDeleting)
         },
         dismissButton = {
-            TextButton(enabled = !isDeleting, onClick = onDismiss) { Text("Cancel") }
+            IconTextButton("Cancel", Icons.Filled.Close, onDismiss, enabled = !isDeleting)
         },
     )
 }
@@ -958,7 +1058,7 @@ private fun StepNotesDialog(notes: List<RecipeNoteDto>, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { IconTextButton("Close", Icons.Filled.Close, onDismiss) },
     )
 }
 
@@ -1079,36 +1179,29 @@ private fun LabeledRow(icon: ImageVector, label: String, value: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IngredientRow(
-    ingredient: RecipeIngredientDto,
+    line: AmountLine,
     checklistEnabled: Boolean,
-    onLongPress: (String) -> Unit = {},
+    onLongPress: () -> Unit = {},
 ) {
-    val text =
-        ingredient.display?.takeIf { it.isNotBlank() }
-            ?: ingredient.note?.takeIf { it.isNotBlank() }
-    if (text.isNullOrBlank()) return
     var checked by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .combinedClickable(
-                    onClick = {},
-                    onLongClick = { onLongPress(text) },
-                    onLongClickLabel = "Edit ingredient in the food catalog",
-                )
-                .padding(horizontal = 12.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (checklistEnabled) {
-            Checkbox(checked = checked, onCheckedChange = { checked = it })
-        } else {
-            Text(text = "•", modifier = Modifier.padding(horizontal = 4.dp))
+    Column {
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { if (checklistEnabled) checked = !checked },
+                        onLongClick = onLongPress,
+                        onLongClickLabel = "Edit ingredient in the food catalog",
+                    )
+                    .heightIn(min = 46.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (checklistEnabled) {
+                Checkbox(checked = checked, onCheckedChange = { checked = it })
+            }
+            AmountText(line, MaterialTheme.typography.bodyLarge, amountWidth = 106.dp)
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 4.dp),
-        )
+        HorizontalDivider(color = LocalContentColor.current.copy(alpha = 0.18f))
     }
 }
 
@@ -1237,7 +1330,7 @@ private val MARKDOWN_IMAGE_SYNTAX =
 private fun stripMarkdownImageSyntax(markdown: String): String =
     MARKDOWN_IMAGE_SYNTAX.replace(markdown, "")
 
-private fun stripRecipeImageSyntax(content: String): String =
+internal fun stripRecipeImageSyntax(content: String): String =
     HTML_IMAGE_SYNTAX.replace(stripMarkdownImageSyntax(content), "")
 
 private val SINGLE_ORDERED_LIST_ITEM_HTML =
@@ -1253,7 +1346,7 @@ private val HTML_IMAGE_SYNTAX = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CAS
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FullScreenStepsDialog(
+internal fun FullScreenStepsDialog(
     recipeName: String,
     instructions: List<RecipeInstructionDto>,
     notes: List<RecipeNoteDto> = emptyList(),
@@ -1710,7 +1803,7 @@ private const val DEFAULT_DOUBLE_TAP_SCALE = 2.5f
 private const val MAX_IMAGE_SCALE = 5f
 
 /** Keeps the Markdown renderer from attempting relative, malformed, or non-HTTP image targets. */
-private object SafeRecipeImageTransformer : ImageTransformer {
+internal object SafeRecipeImageTransformer : ImageTransformer {
     @Composable
     override fun transform(link: String): ImageData? =
         if (isSafeRecipeImageUrl(link)) Coil3ImageTransformerImpl.transform(link) else null

@@ -3,8 +3,8 @@ package dev.pschmitt.syncwich.ui.navigation
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DinnerDining
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -103,6 +103,11 @@ sealed interface Route {
 
     @Serializable data class RecipeAutomationEditor(val automationId: String = "") : Route
 
+    /** Step-by-step cooking; [servings] is 0 for the amounts as written in the recipe. */
+    @Serializable
+    data class Cook(val recipeId: String = "", val slug: String = "", val servings: Float = 0f) :
+        Route
+
     @Serializable data object Settings : Route
 
     /** Open-source dependency and license list, reached from Settings > About. */
@@ -126,8 +131,8 @@ enum class TopLevelDestination(
     HOME(
         NavigationBarItemKeys.HOME,
         Route.Home,
-        "Home",
-        Icons.Filled.Home,
+        "Tonight",
+        Icons.Filled.DinnerDining,
         setOf(Route.Home::class),
     ),
     RECIPES(
@@ -138,6 +143,7 @@ enum class TopLevelDestination(
         setOf(
             Route.Recipes::class,
             Route.TagRecipes::class,
+            Route.Cook::class,
             Route.CategoryRecipes::class,
             Route.RecipeDetail::class,
             Route.RecipeEditor::class,

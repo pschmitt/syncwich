@@ -25,4 +25,7 @@ class RecipeStepProgressRepository @Inject constructor(private val dao: RecipeSt
             dao.delete(recipeId, stepIndex)
         }
     }
+
+    /** Forgets every ticked step, so the next cooking starts with the first one. */
+    suspend fun clear(recipeId: String) = dao.deleteForRecipe(recipeId)
 }

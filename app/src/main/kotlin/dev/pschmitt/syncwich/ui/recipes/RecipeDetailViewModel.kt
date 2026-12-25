@@ -9,6 +9,8 @@ import dev.pschmitt.syncwich.data.api.dto.RecipeDetailDto
 import dev.pschmitt.syncwich.data.api.recipeImageUrl
 import dev.pschmitt.syncwich.data.db.entity.CookbookEntity
 import dev.pschmitt.syncwich.data.db.entity.RecipeActionEntity
+import dev.pschmitt.syncwich.data.db.entity.RecipeTimelineEventEntity
+import dev.pschmitt.syncwich.data.db.entity.ShoppingListEntity
 import dev.pschmitt.syncwich.data.image.RecipeImageReference
 import dev.pschmitt.syncwich.data.image.extractRecipeImageReferences
 import dev.pschmitt.syncwich.data.repository.CookbookRepository
@@ -16,10 +18,15 @@ import dev.pschmitt.syncwich.data.repository.RecipeActionRepository
 import dev.pschmitt.syncwich.data.repository.RecipeRepository
 import dev.pschmitt.syncwich.data.repository.RecipeStepProgressRepository
 import dev.pschmitt.syncwich.data.repository.RecipeTimelineRepository
+import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
+import dev.pschmitt.syncwich.sync.SyncScheduler
 import dev.pschmitt.syncwich.ui.common.RefreshState
 import dev.pschmitt.syncwich.ui.common.refreshErrorMessage
 import dev.pschmitt.syncwich.ui.navigation.Route
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -53,6 +61,8 @@ sealed interface RecipeDetailUiState {
         val completedStepIndexes: Set<Int> = emptySet(),
         val ingredientChecklistEnabled: Boolean = false,
         val refreshError: String? = null,
+        /** When the recipe was cooked, as far as its timeline is on this phone; newest first. */
+        val cookedOn: List<LocalDate> = emptyList(),
     ) : RecipeDetailUiState
 }
 
@@ -111,7 +121,14 @@ constructor(
     private val cookbookRepository: CookbookRepository,
     settingsRepository: SettingsRepository,
     private val json: Json,
+    private val shoppingListRepository: ShoppingListRepository,
+    private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
+
+    val shoppingLists: StateFlow<List<ShoppingListEntity>> =
+        shoppingListRepository
+            .observeLists()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val route = savedStateHandle.toRoute<Route.RecipeDetail>()
     private val requestedRecipeId = route.recipeId
@@ -183,7 +200,12 @@ constructor(
             }
             .distinctUntilChanged()
 
-    private val presentationSettings = combine(ingredientChecklistEnabled, cookbooks, ::Pair)
+    private val cookedOn: Flow<List<LocalDate>> = effectiveRecipeId.flatMapLatest { recipeId ->
+        recipeTimelineRepository.observe(recipeId).map(::cookingDates)
+    }
+
+    private val presentationSettings =
+        combine(ingredientChecklistEnabled, cookbooks, cookedOn, ::Triple)
 
     val uiState: StateFlow<RecipeDetailUiState> =
         combine(
@@ -192,7 +214,12 @@ constructor(
                 completedStepIndexes,
                 refreshState,
                 presentationSettings,
-            ) { presentation, recipeActions, completedSteps, refresh, (checklistEnabled, books) ->
+            ) {
+                presentation,
+                recipeActions,
+                completedSteps,
+                refresh,
+                (checklistEnabled, books, cooked) ->
                 recipeDetailUiState(
                     recipe = presentation?.recipe,
                     actions = recipeActions,
@@ -202,6 +229,7 @@ constructor(
                     cookbooks = books,
                     completedStepIndexes = completedSteps,
                     ingredientChecklistEnabled = checklistEnabled,
+                    cookedOn = cooked,
                 )
             }
             .stateIn(
@@ -212,6 +240,10 @@ constructor(
 
     init {
         refresh(forceRefresh = false)
+        viewModelScope.launch {
+            val recipeId = effectiveRecipeId.first(String::isNotBlank)
+            recipeTimelineRepository.refreshFromServer(recipeId)
+        }
     }
 
     fun refresh() {
@@ -286,10 +318,31 @@ constructor(
         viewModelScope.launch { recipeTimelineRepository.recordMadeThis(effectiveRecipeId.value) }
     }
 
+    /** Works offline like every other change to a shopping list. */
+    fun addToShoppingList(listId: String, items: List<String>) {
+        viewModelScope.launch {
+            items.forEach { shoppingListRepository.addItem(listId, it) }
+            syncScheduler.sendShoppingChanges()
+        }
+    }
+
     private fun refreshActions() {
         viewModelScope.launch { recipeActionRepository.refreshFromServer() }
     }
 }
+
+/**
+ * The "made this" events of a timeline; Mealie also records creating a recipe there, as a system
+ * event.
+ */
+internal fun cookingDates(
+    events: List<RecipeTimelineEventEntity>,
+    zone: ZoneId = ZoneId.systemDefault(),
+): List<LocalDate> =
+    events
+        .filter { it.eventType != "system" && it.subject.contains("made this", ignoreCase = true) }
+        .map { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
+        .sortedDescending()
 
 private data class RecipeDetailPresentation(
     val recipe: RecipeDetailDto,
@@ -306,6 +359,7 @@ internal fun recipeDetailUiState(
     cookbooks: List<CookbookEntity> = emptyList(),
     completedStepIndexes: Set<Int> = emptySet(),
     ingredientChecklistEnabled: Boolean = false,
+    cookedOn: List<LocalDate> = emptyList(),
 ): RecipeDetailUiState =
     when {
         recipe != null ->
@@ -318,6 +372,7 @@ internal fun recipeDetailUiState(
                 completedStepIndexes = completedStepIndexes,
                 ingredientChecklistEnabled = ingredientChecklistEnabled,
                 refreshError = refresh.errorMessage,
+                cookedOn = cookedOn,
             )
         refresh.isRefreshing -> RecipeDetailUiState.Loading
         else -> RecipeDetailUiState.Unavailable(refresh.errorMessage)
