@@ -38,13 +38,21 @@ fun RefreshErrorBanner(
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.large,
+        modifier =
+            modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Filled.CloudOff,
                     contentDescription = null,
@@ -63,7 +71,11 @@ fun RefreshWaitingBanner(message: String, modifier: Modifier = Modifier) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.large,
+        modifier =
+            modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
