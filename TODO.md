@@ -2517,7 +2517,8 @@ made to a live server.
       "Add ingredients to shopping" always in reach
 - [x] Cooking screen: one step at a time, its ingredients, and an in-app timer when the step names a
       duration. "Done, I made this" records it, also offline
-- [ ] Let the timer ring when the app is closed (needs an alarm or a notification)
+- [x] The timer also rings with the screen off, in the background, after the app was closed and after a
+      restart. Without the exact-alarm permission it may be late on a sleeping phone, which it says
 - [ ] Verify on a device: timer sound, and the screen staying on
 
 ## SW-158: "I made this" never reached Mealie
@@ -2526,4 +2527,6 @@ made to a live server.
       dropped it from the queue. It is sent now
 - [x] Current Mealie versions no longer report `lastMade` with a recipe. "Cooked lately" and "last made"
       come from the timeline, which every sync refreshes for all recipes
-- [ ] Decide what to do with older entries that were refused: they are only in the local timeline
+- [x] A refused event keeps the reason and shows it in the timeline and the sync settings
+- [x] Before an event is sent again, Mealie is asked whether it already has it, so a lost reply makes no
+      duplicate

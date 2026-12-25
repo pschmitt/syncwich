@@ -10,6 +10,9 @@ import dev.pschmitt.syncwich.data.repository.RecipeRepository
 import dev.pschmitt.syncwich.data.repository.RecipeStepProgressRepository
 import dev.pschmitt.syncwich.data.repository.RecipeTimelineRepository
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
+import dev.pschmitt.syncwich.timer.CookTimer
+import dev.pschmitt.syncwich.timer.CookTimers
+import dev.pschmitt.syncwich.timer.TimerAlert
 import dev.pschmitt.syncwich.ui.navigation.Route
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +21,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -40,9 +42,6 @@ data class CookUiState(
     val isUnavailable: Boolean = false,
 )
 
-/** [endsAt] in wall-clock time, so the timer is still right after the app was in the background. */
-data class CookTimer(val step: Int, val endsAt: Long)
-
 @HiltViewModel
 class CookViewModel
 @Inject
@@ -51,6 +50,7 @@ constructor(
     private val recipeRepository: RecipeRepository,
     private val stepProgressRepository: RecipeStepProgressRepository,
     private val timelineRepository: RecipeTimelineRepository,
+    private val timers: CookTimers,
     settingsRepository: SettingsRepository,
     private val json: Json,
 ) : ViewModel() {
@@ -59,13 +59,9 @@ constructor(
     private val step: StateFlow<Int?> = savedStateHandle.getStateFlow(STEP_KEY, null)
     private val isUnavailable = MutableStateFlow(false)
 
-    private val _timer =
-        MutableStateFlow(
-            savedStateHandle.get<Long>(TIMER_END_KEY)?.let {
-                CookTimer(savedStateHandle[TIMER_STEP_KEY] ?: 0, it)
-            }
-        )
-    val timer: StateFlow<CookTimer?> = _timer.asStateFlow()
+    /** The app's one timer, which may belong to another recipe. */
+    val timer: StateFlow<CookTimer?> = timers.timer
+    val timerAlert: StateFlow<TimerAlert> = timers.alert
 
     private val recipe: Flow<RecipeDetailDto?> =
         (if (route.recipeId.isBlank()) recipeRepository.observeRecipeDetailBySlug(route.slug)
@@ -149,6 +145,8 @@ constructor(
      */
     fun finish() {
         val recipeId = uiState.value.recipe?.id ?: return
+        // One that still runs goes on: something may be in the oven.
+        if (timer.value?.let { it.isRinging && it.recipeId == recipeId } == true) timers.stop()
         viewModelScope.launch {
             withContext(NonCancellable) {
                 stepProgressRepository.clear(recipeId)
@@ -158,20 +156,30 @@ constructor(
     }
 
     fun startTimer(seconds: Int) {
-        val timer = CookTimer(step.value ?: 0, System.currentTimeMillis() + seconds * 1_000L)
-        savedStateHandle[TIMER_STEP_KEY] = timer.step
-        savedStateHandle[TIMER_END_KEY] = timer.endsAt
-        _timer.value = timer
+        val recipe = uiState.value.recipe ?: return
+        timers.start(
+            CookTimer(
+                recipeId = recipe.id,
+                slug = recipe.slug,
+                recipeName = recipe.name,
+                servings = route.servings,
+                step = step.value ?: 0,
+                endsAt = System.currentTimeMillis() + seconds * 1_000L,
+            )
+        )
     }
 
-    fun stopTimer() {
-        savedStateHandle.remove<Long>(TIMER_END_KEY)
-        _timer.value = null
+    fun stopTimer() = timers.stop()
+
+    /** The screen counts along, so it is on time even when the alarm is not. */
+    fun onTimerOver() {
+        timer.value?.let { timers.ring(it.endsAt) }
     }
+
+    /** After a permission may have changed, in a dialog or in the phone's settings. */
+    fun refreshTimer() = timers.restore()
 
     private companion object {
         const val STEP_KEY = "cook_step"
-        const val TIMER_STEP_KEY = "cook_timer_step"
-        const val TIMER_END_KEY = "cook_timer_end"
     }
 }

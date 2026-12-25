@@ -14,6 +14,7 @@ import dev.pschmitt.syncwich.data.crash.CrashReportingController
 import dev.pschmitt.syncwich.data.crash.StartupCrashReporter
 import dev.pschmitt.syncwich.sync.SyncNotifier
 import dev.pschmitt.syncwich.sync.SyncScheduler
+import dev.pschmitt.syncwich.timer.CookTimers
 import javax.inject.Inject
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -26,6 +27,7 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var syncNotifier: SyncNotifier
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var backupScheduler: BackupScheduler
+    @Inject lateinit var cookTimers: CookTimers
     @Inject lateinit var crashReportingController: CrashReportingController
     // Recipe images are cached via Coil (AGENTS.md), but a self-hosted Mealie instance can lock
     // media behind auth same as the API - reusing the app's own authenticated/dynamic-base-URL
@@ -64,5 +66,6 @@ class SyncwichApp : Application(), Configuration.Provider, SingletonImageLoader.
         syncScheduler.schedulePeriodic()
         syncScheduler.scheduleAppStart()
         backupScheduler.schedule()
+        cookTimers.restore()
     }
 }

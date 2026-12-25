@@ -1,8 +1,15 @@
 package dev.pschmitt.syncwich.ui.recipes
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -61,16 +69,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import dev.pschmitt.syncwich.data.api.dto.RecipeDetailDto
+import dev.pschmitt.syncwich.timer.CookTimer
+import dev.pschmitt.syncwich.timer.TimerAlert
 import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import kotlinx.coroutines.delay
+import timber.log.Timber
 
 /** One step at a time in large type, with targets that work with wet hands. */
 @Composable
@@ -95,6 +108,17 @@ fun CookScreen(
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
+    }
+
+    val context = LocalContext.current
+    val alert by viewModel.timerAlert.collectAsStateWithLifecycle()
+    val askForNotifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            viewModel.refreshTimer()
+        }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshTimer()
+        onPauseOrDispose {}
     }
 
     val recipe = uiState.recipe
@@ -140,8 +164,19 @@ fun CookScreen(
                 factor = uiState.factor,
                 step = step.coerceIn(recipe.recipeInstructions.indices),
                 timer = timer,
-                onStartTimer = viewModel::startTimer,
+                timerAlert = alert,
+                onStartTimer = { seconds ->
+                    viewModel.startTimer(seconds)
+                    if (
+                        alert == TimerAlert.ONLY_WHILE_OPEN &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
                 onStopTimer = viewModel::stopTimer,
+                onTimerOver = viewModel::onTimerOver,
+                onFixAlert = { context.openTimerSettings(alert) },
                 onPrevious = viewModel::previous,
                 onNext = viewModel::next,
                 onFinish = {
@@ -174,8 +209,11 @@ internal fun CookStep(
     factor: Double,
     step: Int,
     timer: CookTimer?,
+    timerAlert: TimerAlert,
     onStartTimer: (Int) -> Unit,
     onStopTimer: () -> Unit,
+    onTimerOver: () -> Unit,
+    onFixAlert: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onFinish: () -> Unit,
@@ -219,11 +257,15 @@ internal fun CookStep(
             }
         }
         CookTimerBar(
+            recipeId = recipe.id,
             step = step,
             seconds = stepDurationSeconds(text),
             timer = timer,
+            alert = timerAlert,
             onStart = onStartTimer,
             onStop = onStopTimer,
+            onOver = onTimerOver,
+            onFixAlert = onFixAlert,
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -368,28 +410,35 @@ private fun stepTextStyle(text: String): TextStyle =
     }
 
 /**
- * Offers the time a step names, then counts it down. A running timer stays visible on every step.
- * It rings only while this screen is open, which it says.
+ * Offers the time a step names, then counts it down. A running timer stays visible on every step,
+ * and says so when it cannot ring reliably once this screen is closed.
  */
 @Composable
 private fun CookTimerBar(
+    recipeId: String,
     step: Int,
     seconds: Int?,
     timer: CookTimer?,
+    alert: TimerAlert,
     onStart: (Int) -> Unit,
     onStop: () -> Unit,
+    onOver: () -> Unit,
+    onFixAlert: () -> Unit,
 ) {
     if (timer == null && seconds == null) return
     var now by remember(timer) { mutableLongStateOf(System.currentTimeMillis()) }
     val left = timer?.let { ((it.endsAt - now + 999) / 1_000).coerceAtLeast(0).toInt() }
     val isOver = left == 0
     LaunchedEffect(timer) {
-        while (timer != null && now < timer.endsAt) {
+        if (timer == null || timer.isRinging) return@LaunchedEffect
+        while (now < timer.endsAt) {
             delay(TICK_MILLIS)
             now = System.currentTimeMillis()
         }
+        onOver()
     }
-    if (isOver) TimerSound()
+    // Otherwise the notification rings.
+    if (isOver && alert == TimerAlert.ONLY_WHILE_OPEN) TimerSound()
 
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -398,48 +447,85 @@ private fun CookTimerBar(
         contentColor = if (isOver) colors.onErrorContainer else colors.onSurface,
         modifier = Modifier.fillMaxWidth().testTag("cook-timer"),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier =
-                Modifier.clickable(
-                        onClickLabel = if (timer == null) "Start timer" else "Stop timer"
-                    ) {
-                        if (timer != null) onStop() else seconds?.let(onStart)
-                    }
-                    .heightIn(min = 72.dp)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-        ) {
-            Icon(
-                if (isOver) Icons.Filled.NotificationsActive else Icons.Filled.Timer,
-                contentDescription = null,
-                modifier = Modifier.size(26.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    when {
-                        timer == null -> "Start timer"
-                        isOver -> "Time's up"
-                        timer.step != step -> "Timer of step ${timer.step + 1}"
-                        else -> "Timer running"
-                    },
-                    style = MaterialTheme.typography.titleLarge,
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier =
+                    Modifier.clickable(
+                            onClickLabel = if (timer == null) "Start timer" else "Stop timer"
+                        ) {
+                            if (timer != null) onStop() else seconds?.let(onStart)
+                        }
+                        .heightIn(min = 72.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Icon(
+                    if (isOver) Icons.Filled.NotificationsActive else Icons.Filled.Timer,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
                 )
-                if (timer != null) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        if (isOver) "Tap to stop" else "Tap to stop. Rings while this is open.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        when {
+                            timer == null -> "Start timer"
+                            isOver -> "Time's up"
+                            timer.recipeId != recipeId -> "Timer: ${timer.recipeName}"
+                            timer.step != step -> "Timer of step ${timer.step + 1}"
+                            else -> "Timer running"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (timer != null) {
+                        Text("Tap to stop", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
+                val shown = formatTimer(left ?: seconds ?: 0)
+                Text(
+                    shown,
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.semantics { contentDescription = "$shown left" },
+                )
             }
-            val shown = formatTimer(left ?: seconds ?: 0)
-            Text(
-                shown,
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.semantics { contentDescription = "$shown left" },
-            )
+            if (timer != null && !isOver) TimerAlertRow(alert, onFixAlert)
         }
     }
+}
+
+@Composable
+private fun TimerAlertRow(alert: TimerAlert, onFix: () -> Unit) {
+    val (text, button) =
+        when (alert) {
+            TimerAlert.ON_TIME -> return
+            TimerAlert.MAY_BE_LATE ->
+                "May ring some minutes late once the phone sleeps." to "Ring on time"
+            TimerAlert.ONLY_WHILE_OPEN ->
+                "Rings only while this screen is open." to "Allow notifications"
+        }
+    Column(modifier = Modifier.padding(start = 60.dp, end = 20.dp, bottom = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+        IconTextButton(
+            button,
+            if (alert == TimerAlert.MAY_BE_LATE) Icons.Filled.Alarm
+            else Icons.Filled.NotificationsActive,
+            onFix,
+        )
+    }
+}
+
+/** The phone's own page for what the timer lacks. */
+private fun Context.openTimerSettings(alert: TimerAlert) {
+    val intent =
+        if (alert == TimerAlert.MAY_BE_LATE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$packageName".toUri())
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+    runCatching { startActivity(intent) }
+        .onFailure { Timber.w(it, "No settings page for the cooking timer") }
 }
 
 private const val TICK_MILLIS = 250L

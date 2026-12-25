@@ -2,6 +2,7 @@ package dev.pschmitt.syncwich.ui.navigation
 
 import android.content.Intent
 import android.net.Uri
+import dev.pschmitt.syncwich.timer.CookTimerNotifier
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -26,6 +27,17 @@ internal fun parseMealieLink(text: String): MealieLinkTarget? {
         "c" -> MealieLinkTarget.Cookbook(slug)
         else -> parseLongFormLink(segments)
     }
+}
+
+/** The cooking screen a timer notification belongs to. */
+internal fun parseTimerIntent(intent: Intent?): Route.Cook? {
+    if (intent?.action != CookTimerNotifier.ACTION_OPEN) return null
+    val recipeId = intent.getStringExtra(CookTimerNotifier.EXTRA_RECIPE_ID) ?: return null
+    return Route.Cook(
+        recipeId = recipeId,
+        slug = intent.getStringExtra(CookTimerNotifier.EXTRA_SLUG).orEmpty(),
+        servings = intent.getFloatExtra(CookTimerNotifier.EXTRA_SERVINGS, 0f),
+    )
 }
 
 internal fun parseMealieIntent(intent: Intent?): MealieLinkTarget? {

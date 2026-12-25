@@ -137,6 +137,15 @@ fun SyncwichNavHost(
     LaunchedEffect(incomingIntent) {
         if (startDestination is Route.Onboarding || startDestination is Route.InitialSync)
             return@LaunchedEffect
+        val cooking = parseTimerIntent(incomingIntent)
+        if (cooking != null) {
+            val entry = navController.currentBackStackEntry
+            val isOpen =
+                entry?.destination?.hasRoute(Route.Cook::class) == true &&
+                    entry.toRoute<Route.Cook>().recipeId == cooking.recipeId
+            if (!isOpen) navController.navigate(cooking)
+            return@LaunchedEffect
+        }
         when (val target = parseMealieIntent(incomingIntent)) {
             is MealieLinkTarget.Recipe ->
                 navController.navigate(Route.RecipeDetail(slug = target.slug)) {
