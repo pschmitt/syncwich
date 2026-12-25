@@ -6,6 +6,7 @@ credentials from the repository or from a user's Mealie instance.
 """
 
 import argparse
+import datetime
 import json
 import struct
 import time
@@ -119,6 +120,126 @@ def wait_for_mealie(base_url):
     raise RuntimeError("Timed out waiting for the disposable Mealie fixture")
 
 
+RECIPES = (
+    {
+        "name": "Gochujang Tofu Bowls",
+        "description": "Crispy tofu in a sweet and spicy sauce, over rice.",
+        "time": "35 minutes",
+        "servings": 2,
+        "ingredients": (
+            "400 g firm tofu",
+            "2 tbsp gochujang",
+            "1 tbsp neutral oil",
+            "1 cucumber",
+            "300 g cooked rice",
+            "3 spring onions",
+        ),
+        "steps": (
+            "Press the tofu dry and cut it into cubes.",
+            "Fry the tofu in the oil until every side is crisp, about 10 minutes.",
+            "Stir in the gochujang with a splash of water until the tofu is glazed.",
+            "Serve over the rice with sliced cucumber and spring onions.",
+        ),
+    },
+    {
+        "name": "Crispy Potato Breakfast Hash",
+        "description": "Potatoes, peppers and an egg from one pan.",
+        "time": "25 minutes",
+        "servings": 2,
+        "ingredients": ("600 g potatoes", "1 red pepper", "2 eggs"),
+        "steps": (
+            "Dice the potatoes and boil them for 5 minutes.",
+            "Fry them with the pepper until crisp, then add the eggs.",
+        ),
+    },
+    {
+        "name": "Lemon Herb Roast Vegetables",
+        "description": "A tray of vegetables that looks after itself.",
+        "time": "50 minutes",
+        "servings": 4,
+        "ingredients": ("1 kg mixed vegetables", "1 lemon", "3 tbsp olive oil"),
+        "steps": ("Toss everything together.", "Roast for 40 minutes at 200 degrees."),
+    },
+)
+
+
+def seed_plan(base_url, token, recipe_ids):
+    """Plan tonight and two days ahead, and record that recipes were cooked before."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for days, name in ((0, "Gochujang Tofu Bowls"), (1, "Lemon Herb Roast Vegetables")):
+        request(
+            base_url,
+            "api/households/mealplans",
+            method="POST",
+            payload={
+                "date": (now.date() + datetime.timedelta(days=days)).isoformat(),
+                "entryType": "dinner",
+                "recipeId": recipe_ids[name],
+            },
+            token=token,
+        )
+    for days, name in (
+        (62, "Gochujang Tofu Bowls"),
+        (90, "Gochujang Tofu Bowls"),
+        (4, "Crispy Potato Breakfast Hash"),
+    ):
+        made = (now - datetime.timedelta(days=days)).isoformat()
+        request(
+            base_url,
+            "api/recipes/timeline/events",
+            method="POST",
+            payload={
+                "recipeId": recipe_ids[name],
+                "subject": "Syncwich CI made this",
+                "eventType": "comment",
+                "timestamp": made,
+            },
+            token=token,
+        )
+        if days != 90:
+            slug = name.lower().replace(" ", "-")
+            request(
+                base_url,
+                f"api/recipes/{slug}/last-made",
+                method="PATCH",
+                payload={"timestamp": made},
+                token=token,
+            )
+
+
+def seed_shopping(base_url, token):
+    shopping_list = request(
+        base_url,
+        "api/households/shopping/lists",
+        method="POST",
+        payload={"name": "Groceries"},
+        token=token,
+    )
+    for position, (note, checked) in enumerate(
+        (
+            ("1 cucumber", False),
+            ("400 g firm tofu", False),
+            ("Coffee beans", False),
+            ("2 l oat milk", False),
+            ("3 spring onions", True),
+            ("Rice", True),
+        )
+    ):
+        request(
+            base_url,
+            "api/households/shopping/items",
+            method="POST",
+            payload={
+                "shoppingListId": shopping_list["id"],
+                "note": note,
+                "quantity": 0,
+                "checked": checked,
+                "position": position,
+            },
+            token=token,
+        )
+
+
 def seed(base_url, username, password):
     wait_for_mealie(base_url)
     request(
@@ -145,21 +266,33 @@ def seed(base_url, username, password):
     )
     token = login["access_token"]
 
-    for index, name in enumerate(
-        (
-        "Gochujang Tofu Bowls",
-        "Crispy Potato Breakfast Hash",
-        "Lemon Herb Roast Vegetables",
+    recipe_ids = {}
+    for index, fixture in enumerate(RECIPES):
+        name = fixture["name"]
+        slug = request(
+            base_url, "api/recipes", method="POST", payload={"name": name}, token=token
         )
-    ):
-        request(base_url, "api/recipes", method="POST", payload={"name": name}, token=token)
-        recipes = request(
-            base_url, "api/recipes?page=1&perPage=50", token=token
-        )["items"]
-        recipe = next(item for item in recipes if item["name"] == name)
+        recipe = request(base_url, f"api/recipes/{slug}", token=token)
+        recipe_ids[name] = recipe["id"]
+        request(
+            base_url,
+            f"api/recipes/{slug}",
+            method="PATCH",
+            payload={
+                "description": fixture["description"],
+                "totalTime": fixture["time"],
+                "recipeServings": fixture["servings"],
+                "recipeIngredient": [
+                    {"note": note, "display": note, "quantity": 0}
+                    for note in fixture["ingredients"]
+                ],
+                "recipeInstructions": [{"text": text} for text in fixture["steps"]],
+            },
+            token=token,
+        )
         multipart_request(
             base_url,
-            f"api/recipes/{recipe['slug']}/image",
+            f"api/recipes/{slug}/image",
             token,
             {"extension": "png"},
             f"fixture-{index}.png",
@@ -167,6 +300,8 @@ def seed(base_url, username, password):
             "image/png",
         )
 
+    seed_plan(base_url, token, recipe_ids)
+    seed_shopping(base_url, token)
     return token
 
 

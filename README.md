@@ -20,7 +20,10 @@ Syncwich is an independent Mealie client. It is still under active development; 
 - Optional crash diagnostics, controlled from Settings → About and scrubbed to exclude account,
   server, and recipe data
 
-- Home dashboard with sync status, favorites, recently viewed, and recent recipes
+- Tonight: the start page shows what is planned for dinner, what is still missing for it, and the
+  rest of the week; tap an open day to plan something. Recent and favorite recipes follow below
+- Cook step by step in large type, with the amounts each step needs and a timer when it names a time
+- Scale a recipe to the number of people, and put its ingredients on a shopping list, also offline
 - Browse and search recipes, with category and tag filters in a bottom sheet
 - Create, edit, import, and delete recipes, cookbooks, meal-plan entries, and shopping items
 - Rich recipe detail: ingredients, required tools, steps, images, servings, nutrition, and metadata
@@ -132,3 +135,5 @@ Do not run Gradle directly on the local workstation. See [AGENTS.md](AGENTS.md) 
 deployment, signing, offline-first architecture, and repository contribution conventions.
 
 This project is licensed under [GPL-3.0](LICENSE) and is not affiliated with the Mealie project.
+Headings use [Bricolage Grotesque](https://github.com/ateliertriay/bricolage)
+([SIL Open Font License](docs/licenses/BricolageGrotesque-OFL.txt)).

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dagger.hilt.android.EntryPointAccessors
@@ -21,8 +22,8 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
 
 /**
  * Captures Play Store listing screenshots (en-US only, see fastlane/Screengrabfile) from the
- * current Home, Recipes, and Settings destinations against the disposable Mealie fixture started by
- * CI. No real Mealie server or user data is ever used.
+ * current home, recipe, cooking, shopping, and settings destinations against the disposable Mealie
+ * fixture started by CI. No real Mealie server or user data is ever used.
  */
 @RunWith(AndroidJUnit4::class)
 class ScreenshotTest {
@@ -73,20 +74,45 @@ class ScreenshotTest {
             if (device.wait(Until.hasObject(By.text("Allow")), 5_000)) {
                 device.findObject(By.text("Allow")).click()
             }
-            check(device.wait(Until.hasObject(By.text("Home")), 90_000))
+            check(device.wait(Until.hasObject(By.text("Tonight")), 90_000))
             check(device.wait(Until.hasObject(By.text("Gochujang Tofu Bowls")), 60_000))
             // Home cards start their Coil requests when they enter composition; give those
             // requests a moment to finish before capturing the listing image.
             Thread.sleep(5_000)
             Screengrab.screenshot("01_home")
 
-            device.findObject(By.text("Recipes")).click()
+            device.tap(By.text("Recipes"))
             check(device.wait(Until.hasObject(By.text("Search recipes")), 15_000))
             Screengrab.screenshot("02_recipes")
 
-            device.findObject(By.desc("Settings")).click()
+            device.tap(By.text("Shopping"))
+            check(device.wait(Until.hasObject(By.text("4 things left")), 60_000))
+            Screengrab.screenshot("04_shopping")
+
+            device.tap(By.text("Tonight"))
+            device.tap(By.text("Gochujang Tofu Bowls"))
+            check(device.wait(Until.hasObject(By.text("For 2 people")), 60_000))
+            Thread.sleep(2_000)
+            Screengrab.screenshot("05_recipe")
+            device.tap(By.desc("More"))
+            check(device.wait(Until.hasObject(By.text("600 g")), 15_000))
+
+            device.tap(By.text("Start cooking"))
+            check(device.wait(Until.hasObject(By.text("Step 1 of 4")), 15_000))
+            device.tap(By.text("Next step"))
+            check(device.wait(Until.hasObject(By.text("10:00")), 15_000))
+            Screengrab.screenshot("06_cooking")
+            device.tap(By.desc("Stop cooking"))
+            device.tap(By.desc("Back"))
+
+            device.tap(By.desc("Settings"))
             check(device.wait(Until.hasObject(By.text("Settings")), 15_000))
             Screengrab.screenshot("03_settings")
         }
+    }
+
+    private fun UiDevice.tap(selector: BySelector) {
+        checkNotNull(wait(Until.findObject(selector), 15_000)) { "$selector is not shown" }.click()
+        waitForIdle()
     }
 }
