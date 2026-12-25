@@ -63,8 +63,13 @@ data class RecipeIngredientDto(
     val referenceId: String? = null,
 )
 
-/** Only the fields SW-142's recipe-by-food filter needs from `IngredientFood-Output`. */
-@Serializable data class RecipeIngredientFoodDto(val id: String, val name: String? = null)
+/** Only the fields this app shows or filters by (SW-142) from `IngredientFood-Output`. */
+@Serializable
+data class RecipeIngredientFoodDto(
+    val id: String,
+    val name: String? = null,
+    val pluralName: String? = null,
+)
 
 @Serializable
 data class RecipeInstructionDto(
@@ -73,7 +78,11 @@ data class RecipeInstructionDto(
     val summary: String? = null,
     val text: String,
     val noteReferences: List<NoteReferenceDto> = emptyList(),
+    val ingredientReferences: List<IngredientReferenceDto> = emptyList(),
 )
+
+/** A step's link to a [RecipeIngredientDto], by that ingredient's `referenceId`. */
+@Serializable data class IngredientReferenceDto(val referenceId: String? = null)
 
 /**
  * A step's link to a [RecipeNoteDto], by that note's `referenceId` - Mealie v3.26.0's note-linking.

@@ -11,11 +11,17 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import dev.pschmitt.syncwich.R
 import dev.pschmitt.syncwich.data.settings.DEFAULT_FONT_SCALE
 import dev.pschmitt.syncwich.data.settings.ThemeMode
 import dev.pschmitt.syncwich.data.settings.sanitizeFontScale
@@ -53,16 +59,37 @@ internal val ExpressiveShapes =
         extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(36.dp),
     )
 
+/** Bricolage Grotesque (SIL Open Font License, see docs/licenses), for headlines and titles. */
+@OptIn(ExperimentalTextApi::class)
+internal val DisplayFont =
+    FontFamily(
+        listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold).map {
+            weight ->
+            Font(
+                R.font.bricolage_grotesque,
+                weight = weight,
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            )
+        }
+    )
+
+private fun TextStyle.display(weight: FontWeight, tracking: Double = -0.02) =
+    copy(fontFamily = DisplayFont, fontWeight = weight, letterSpacing = tracking.em)
+
 internal val ExpressiveTypography =
-    Typography()
-        .copy(
-            displayLarge = Typography().displayLarge.copy(fontWeight = FontWeight.Bold),
-            headlineLarge = Typography().headlineLarge.copy(fontWeight = FontWeight.Bold),
-            headlineMedium = Typography().headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-            titleLarge = Typography().titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            titleMedium = Typography().titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            labelLarge = Typography().labelLarge.copy(letterSpacing = 0.1.sp),
+    Typography().run {
+        copy(
+            displayLarge = displayLarge.display(FontWeight.Bold),
+            displayMedium = displayMedium.display(FontWeight.ExtraBold),
+            displaySmall = displaySmall.display(FontWeight.ExtraBold),
+            headlineLarge = headlineLarge.display(FontWeight.Bold),
+            headlineMedium = headlineMedium.display(FontWeight.Bold, -0.01),
+            headlineSmall = headlineSmall.display(FontWeight.Bold, -0.01),
+            titleLarge = titleLarge.display(FontWeight.Bold, -0.01),
+            titleMedium = titleMedium.display(FontWeight.SemiBold, 0.0),
+            labelLarge = labelLarge.copy(letterSpacing = 0.1.sp),
         )
+    }
 
 /**
  * Full Material You theming: dynamic, wallpaper-derived color on Android 12+, falling back to a

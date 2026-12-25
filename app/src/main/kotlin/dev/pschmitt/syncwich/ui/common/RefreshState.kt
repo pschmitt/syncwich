@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +52,7 @@ fun RefreshErrorBanner(
                 )
                 Text(text = errorMessage, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onRetry) { Text("Retry") }
+            IconTextButton(text = "Retry", icon = Icons.Filled.Refresh, onClick = onRetry)
         }
     }
 }
