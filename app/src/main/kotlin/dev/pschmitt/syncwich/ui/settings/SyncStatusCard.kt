@@ -60,10 +60,11 @@ internal fun SyncStatusCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (unsent.total > 0 && status.state == SyncStatusState.SYNCED) {
-                        "Waiting to send"
-                    } else {
-                        syncStatusHeadline(status)
+                    when {
+                        status.state != SyncStatusState.SYNCED -> syncStatusHeadline(status)
+                        unsent.total > 0 -> "Waiting to send"
+                        unsent.refusedMadeThis > 0 -> "Not everything was accepted"
+                        else -> syncStatusHeadline(status)
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -511,6 +512,8 @@ private fun TimerAlertRow(alert: TimerAlert, onFix: () -> Unit) {
             if (alert == TimerAlert.MAY_BE_LATE) Icons.Filled.Alarm
             else Icons.Filled.NotificationsActive,
             onFix,
+            // Lines the icon up with the text above.
+            modifier = Modifier.offset(x = (-16).dp),
         )
     }
 }
