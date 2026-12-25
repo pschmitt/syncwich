@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.pschmitt.syncwich.ui.common.MarkdownEditor
@@ -36,9 +37,14 @@ class RecipeEditorImageCaptureTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Add image").assertIsDisplayed().performClick()
+        composeTestRule
+            .onNodeWithContentDescription("Add image")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         composeTestRule
             .onNodeWithContentDescription("Take photo")
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 

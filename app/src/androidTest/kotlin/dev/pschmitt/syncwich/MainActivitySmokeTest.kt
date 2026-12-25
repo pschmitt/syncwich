@@ -1,5 +1,7 @@
 package dev.pschmitt.syncwich
 
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,12 +35,15 @@ class MainActivitySmokeTest {
         check(device.hasObject(By.desc("Syncwich app icon")))
 
         val titleTop = device.findObject(By.text("Connect to Mealie")).visibleBounds.top
-        val statusBarHeight =
-            android.content.res.Resources.getSystem()
-                .getDimensionPixelSize(
-                    android.content.res.Resources.getSystem()
-                        .getIdentifier("status_bar_height", "dimen", "android")
-                )
+        // Not the "status_bar_height" resource: the bar is taller on a phone with a camera cutout.
+        var statusBarHeight = 0
+        activityRule.scenario.onActivity { activity ->
+            statusBarHeight =
+                ViewCompat.getRootWindowInsets(activity.window.decorView)!!.getInsets(
+                        WindowInsetsCompat.Type.statusBars()
+                    )
+                    .top
+        }
         val density =
             InstrumentationRegistry.getInstrumentation()
                 .targetContext
