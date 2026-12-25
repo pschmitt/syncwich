@@ -12,7 +12,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import timber.log.Timber
 
 /**
@@ -24,17 +27,15 @@ import timber.log.Timber
  * recorded by Mealie's official clients (empty `eventMessage`, not null). [recordMadeThis] mirrors
  * that exact shape.
  *
- * The create endpoint (`POST /api/recipes/timeline/events`) was **not** exercised with a live
- * write - per this task's hard rule against unapproved live writes against the verification
- * account - so its request/response handling here is built from the public schema
- * (`RecipeTimelineEventIn`/`RecipeTimelineEventOut`) plus the real event shapes read back above,
- * not from an actual successful POST. Treat the write path as schema-verified, not live-verified,
- * until a real device test confirms it end to end.
+ * An event is sent once: the server has no key to recognise a repeated request by, so before an
+ * event is sent again, its recipe's history is searched for one with the same timestamp, which the
+ * server keeps to the millisecond (checked with Mealie 3.33). [sending] keeps a tap and a
+ * background sync from sending the same event at the same time.
  *
  * Mirrors [RecipeActionRepository]'s durable pending-sync pattern: a "I made this" tap is written
  * to Room immediately (so it survives process death or being offline) and only leaves the pending
- * queue once the create request actually succeeds - at which point the local placeholder row is
- * replaced by the server's own event id so a later [refreshFromServer] can't duplicate it.
+ * queue once the server has it - at which point the local placeholder row is replaced by the
+ * server's own event id so a later [refreshFromServer] can't duplicate it.
  */
 @Singleton
 class RecipeTimelineRepository
@@ -44,6 +45,7 @@ constructor(
     private val usersApi: UsersApi,
     private val recipeTimelineEventDao: RecipeTimelineEventDao,
 ) {
+    private val sending = Mutex()
 
     fun observe(recipeId: String): Flow<List<RecipeTimelineEventEntity>> =
         recipeTimelineEventDao.observeForRecipe(recipeId)
@@ -75,7 +77,11 @@ constructor(
                     updatedAt = System.currentTimeMillis(),
                 )
             recipeTimelineEventDao.upsert(event)
-            syncEvent(event)
+            sending.withLock {
+                // A sync that was already running may have taken it along.
+                if (recipeTimelineEventDao.get(event.localId)?.pending == true) create(event)
+                else Result.success(Unit)
+            }
         }
 
     /**
@@ -107,43 +113,98 @@ constructor(
 
     /**
      * Retries durable offline "I made this" taps that haven't reached the server yet, each on its
-     * own. An event the server refuses (its recipe was deleted) stays in the local history but
-     * leaves the queue, so it cannot block the others or fail every later sync.
+     * own. An event the server refuses (its recipe was deleted) stays in the local history with the
+     * reason but leaves the queue, so it cannot block the others or fail every later sync.
      */
     suspend fun syncPendingEvents(): Result<Unit> =
         withContext(Dispatchers.IO) {
-            sendAll(recipeTimelineEventDao.getPending()) { event ->
-                val result = syncEvent(event)
-                if (result.exceptionOrNull()?.isPermanentRejection() == true) {
-                    recipeTimelineEventDao.upsert(event.copy(pending = false))
-                    Result.success(Unit)
-                } else {
-                    result
+            sending.withLock {
+                sendAll(recipeTimelineEventDao.getPending()) { event ->
+                    // An earlier attempt may have arrived without its reply. While that is not
+                    // known, the event is not sent.
+                    attempt { findOnServer(event) }
+                        .fold(
+                            onSuccess = { existing ->
+                                if (existing == null) create(event)
+                                else attempt { recipeTimelineEventDao.accept(event, existing) }
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
                 }
             }
         }
 
-    private suspend fun syncEvent(event: RecipeTimelineEventEntity): Result<Unit> =
-        attempt {
-                val subject =
-                    if (event.subject == PENDING_SUBJECT) "${displayName()} made this"
-                    else event.subject
-                val created =
-                    timelineApi.createEvent(
-                        RecipeTimelineEventInDto(
-                            recipeId = event.recipeId,
-                            subject = subject,
-                            eventType = event.eventType,
-                            eventMessage = event.eventMessage,
-                            timestamp = Instant.ofEpochMilli(event.timestamp).toString(),
-                        )
+    /** Puts an event the server refused back in the queue and sends it. */
+    suspend fun retryRefused(localId: String): Result<Unit> {
+        val event = recipeTimelineEventDao.get(localId) ?: return Result.success(Unit)
+        if (event.syncError == null) return Result.success(Unit)
+        recipeTimelineEventDao.upsert(event.copy(pending = true, syncError = null))
+        return syncPendingEvents()
+    }
+
+    private suspend fun findOnServer(event: RecipeTimelineEventEntity): RecipeTimelineEventDto? {
+        var page = 1
+        while (true) {
+            val response = timelineApi.getEvents(recipeIdFilter(event.recipeId), page = page)
+            response.items
+                .firstOrNull {
+                    it.id == event.localId ||
+                        (it.eventType == event.eventType && it.epochMillis() == event.timestamp)
+                }
+                ?.let {
+                    return it
+                }
+            if (page >= response.totalPages) return null
+            page++
+        }
+    }
+
+    private suspend fun create(event: RecipeTimelineEventEntity): Result<Unit> {
+        val subject =
+            if (event.subject != PENDING_SUBJECT) event.subject
+            else
+                attempt { "${displayName()} made this" }
+                    .getOrElse {
+                        return Result.failure(it)
+                    }
+        val request =
+            RecipeTimelineEventInDto(
+                recipeId = event.recipeId,
+                subject = subject,
+                eventType = event.eventType,
+                eventMessage = event.eventMessage,
+                timestamp = Instant.ofEpochMilli(event.timestamp).toString(),
+            )
+        val result = attempt { timelineApi.createEvent(request) }
+        val failure = result.exceptionOrNull()
+        return when {
+            failure == null -> attempt { recipeTimelineEventDao.accept(event, result.getOrThrow()) }
+            failure.isPermanentRejection() -> {
+                Timber.w(failure, "Timeline event refused; it stays on this phone only")
+                attempt {
+                    recipeTimelineEventDao.upsert(
+                        event.copy(pending = false, syncError = refusalReason(failure))
                     )
-                // Swap the client-generated placeholder for the server's own id so a later
-                // refreshFromServer upserts onto the same row instead of duplicating it.
-                recipeTimelineEventDao.delete(event.localId)
-                recipeTimelineEventDao.upsert(created.toEntity())
+                }
             }
-            .onFailure { Timber.w(it, "Timeline event create failed; keeping it pending") }
+            else -> {
+                Timber.w(failure, "Timeline event create failed; keeping it pending")
+                Result.failure(failure)
+            }
+        }
+    }
+
+    /** Takes over the server's id, so a later refresh updates this row instead of adding one. */
+    private suspend fun RecipeTimelineEventDao.accept(
+        event: RecipeTimelineEventEntity,
+        onServer: RecipeTimelineEventDto,
+    ) = replace(event.localId, onServer.toEntity())
+
+    private fun refusalReason(failure: Throwable): String {
+        val code = (failure as? HttpException)?.code()
+        return if (code == 404) "This recipe is no longer in Mealie."
+        else "Mealie didn't accept this entry (error $code)."
+    }
 
     private suspend fun displayName(): String {
         val self = usersApi.getSelf()
@@ -157,6 +218,9 @@ constructor(
         return "recipeId=\"$escaped\""
     }
 
+    private fun RecipeTimelineEventDto.epochMillis(): Long? =
+        runCatching { Instant.parse(timestamp).toEpochMilli() }.getOrNull()
+
     private fun RecipeTimelineEventDto.toEntity() =
         RecipeTimelineEventEntity(
             localId = id,
@@ -164,7 +228,7 @@ constructor(
             subject = subject,
             eventType = eventType,
             eventMessage = eventMessage,
-            timestamp = runCatching { Instant.parse(timestamp).toEpochMilli() }.getOrDefault(0L),
+            timestamp = epochMillis() ?: 0L,
             pending = false,
             updatedAt = System.currentTimeMillis(),
         )

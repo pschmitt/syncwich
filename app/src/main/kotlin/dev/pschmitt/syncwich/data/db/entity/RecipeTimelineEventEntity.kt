@@ -9,7 +9,8 @@ import androidx.room.PrimaryKey
  * the create POST ever succeeds), or the server's own event id once known. Mirrors
  * [RecipeActionEntity]'s pending-sync pattern: [pending] keeps a row queued for
  * [dev.pschmitt.syncwich.data.repository.RecipeTimelineRepository.syncPendingEvents], and is only
- * cleared once the create request actually succeeds.
+ * cleared once the server has the event, or refused it for good; then [syncError] says why and the
+ * event exists only on this phone.
  */
 @Entity(tableName = "recipe_timeline_events")
 data class RecipeTimelineEventEntity(
@@ -21,4 +22,5 @@ data class RecipeTimelineEventEntity(
     val timestamp: Long = 0L,
     val pending: Boolean = false,
     val updatedAt: Long = 0L,
+    val syncError: String? = null,
 )

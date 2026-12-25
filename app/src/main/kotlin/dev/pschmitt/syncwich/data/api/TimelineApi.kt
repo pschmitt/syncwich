@@ -24,11 +24,7 @@ interface TimelineApi {
         @Query("perPage") perPage: Int = DEFAULT_PAGE_SIZE,
     ): PagedResponseDto<RecipeTimelineEventDto>
 
-    /**
-     * Confirmed by the public Mealie v3.22.0 schema
-     * (`RecipeTimelineEventIn`/`RecipeTimelineEventOut`)
-     * - never exercised with a live write, see `RecipeTimelineRepository`'s kdoc.
-     */
+    /** Confirmed against Mealie 3.33: 201 with the event, 404 once the recipe is deleted. */
     @POST("api/recipes/timeline/events")
     suspend fun createEvent(@Body request: RecipeTimelineEventInDto): RecipeTimelineEventDto
 

@@ -10,6 +10,11 @@ class LeaveServerPromptTest {
 
     @Test
     fun `signing out with everything sent does not mention unsent changes`() {
+        assertEquals(
+            "Mealie didn't accept 2 “I made this” entries. They are only on this phone. " +
+                signOutPrompt(UnsentChanges()).text,
+            signOutPrompt(UnsentChanges(refusedMadeThis = 2)).text,
+        )
         val prompt = signOutPrompt(UnsentChanges())
 
         assertEquals("Sign out", prompt.leave)

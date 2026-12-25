@@ -78,6 +78,7 @@ import dev.pschmitt.syncwich.data.db.entity.UnitEntity
             RecipeFoodCrossRef::class,
             LoadedContentEntity::class,
         ],
+    // v17: SW-158 keeps the reason when the server refuses an "I made this" event.
     // v16: SW-153 remembers what was loaded at least once, so empty and never loaded differ.
     // v15: SW-149 adds the queue columns for shopping items added or removed offline.
     // v14: SW-142 adds a recipe<->food cross-ref (populated by a bulk fetch of every recipe's full
@@ -145,7 +146,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun loadedContentDao(): LoadedContentDao
 
     companion object {
-        const val SCHEMA_VERSION = 16
+        const val SCHEMA_VERSION = 17
     }
 }
 
@@ -193,7 +194,18 @@ internal val MIGRATION_15_16_STATEMENTS =
             "WHERE date(date) IS NOT NULL",
     )
 
-val MIGRATIONS = arrayOf(MIGRATION_14_15, MIGRATION_15_16)
+/** Adds the reason why the server refused an "I made this" event. */
+val MIGRATION_16_17 =
+    object : Migration(16, 17) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_16_17_STATEMENTS.forEach(db::execSQL)
+        }
+    }
+
+internal val MIGRATION_16_17_STATEMENTS =
+    listOf("ALTER TABLE recipe_timeline_events ADD COLUMN syncError TEXT")
+
+val MIGRATIONS = arrayOf(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
 
 /**
  * The statements that bring a database of [version] up to date, or null when there is no way. For
@@ -201,8 +213,9 @@ val MIGRATIONS = arrayOf(MIGRATION_14_15, MIGRATION_15_16)
  */
 internal fun upgradeStatements(version: Int): List<String>? =
     when (version) {
-        14 -> MIGRATION_14_15_STATEMENTS + MIGRATION_15_16_STATEMENTS
-        15 -> MIGRATION_15_16_STATEMENTS
+        14 -> MIGRATION_14_15_STATEMENTS + MIGRATION_15_16_STATEMENTS + MIGRATION_16_17_STATEMENTS
+        15 -> MIGRATION_15_16_STATEMENTS + MIGRATION_16_17_STATEMENTS
+        16 -> MIGRATION_16_17_STATEMENTS
         AppDatabase.SCHEMA_VERSION -> emptyList()
         else -> null
     }

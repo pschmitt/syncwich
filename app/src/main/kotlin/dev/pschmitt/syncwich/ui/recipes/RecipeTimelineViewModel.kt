@@ -41,6 +41,10 @@ constructor(savedStateHandle: SavedStateHandle, private val repository: RecipeTi
         refresh()
     }
 
+    fun retry(event: RecipeTimelineEventEntity) {
+        viewModelScope.launch { repository.retryRefused(event.localId) }
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _refreshState.value = RefreshState(isRefreshing = true)

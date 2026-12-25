@@ -12,6 +12,7 @@ import dev.pschmitt.syncwich.data.db.dao.RecipeTimelineEventDao
 import dev.pschmitt.syncwich.data.db.entity.RecipeTimelineEventEntity
 import dev.pschmitt.syncwich.di.NetworkModule
 import java.io.IOException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -141,7 +142,9 @@ class RecipeTimelineRepositoryTest {
         assertTrue(repository.syncPendingEvents().isSuccess)
 
         assertTrue(dao.getPending().isEmpty())
-        assertEquals(1, dao.getForRecipe("deleted").size)
+        val refused = dao.getForRecipe("deleted").single()
+        assertEquals("This recipe is no longer in Mealie.", refused.syncError)
+        assertEquals("local-deleted", refused.localId)
         assertEquals("server-1", dao.getForRecipe("toast").single().localId)
     }
 
@@ -155,6 +158,106 @@ class RecipeTimelineRepositoryTest {
         assertTrue(repository.syncPendingEvents().isFailure)
 
         assertEquals(listOf("broken"), dao.getPending().map { it.recipeId })
+    }
+
+    @Test
+    fun `an event Mealie refuses right away is shown as refused, not as sent`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        val api = FakeTimelineApi(onCreate = { throw httpError(422) })
+
+        RecipeTimelineRepository(api, FakeUsersApi(), dao).recordMadeThis("toast")
+
+        val event = dao.getForRecipe("toast").single()
+        assertFalse(event.pending)
+        assertEquals("Mealie didn't accept this entry (error 422).", event.syncError)
+    }
+
+    @Test
+    fun `an event whose reply was lost is not sent a second time`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        val server = FakeServer(loseReplies = 1)
+        val repository = RecipeTimelineRepository(server, FakeUsersApi("Ada"), dao)
+
+        assertTrue(repository.recordMadeThis("toast").isFailure)
+        assertEquals(1, dao.getPending().size)
+        assertTrue(repository.syncPendingEvents().isSuccess)
+        assertTrue(repository.syncPendingEvents().isSuccess)
+
+        assertEquals(1, server.events.size)
+        assertEquals(server.events.map { it.id }, dao.getForRecipe("toast").map { it.localId })
+        assertTrue(dao.getPending().isEmpty())
+    }
+
+    @Test
+    fun `an event is found behind a long history`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsert(pendingEvent("toast").copy(timestamp = 1_700_000_000_123))
+        val server = FakeServer(pageSize = 2)
+        listOf(5L, 6L, 7L, 1_700_000_000_123, 8L).forEach { server.add("toast", it) }
+
+        RecipeTimelineRepository(server, FakeUsersApi(), dao).syncPendingEvents()
+
+        assertEquals(5, server.events.size)
+        assertEquals("server-4", dao.getForRecipe("toast").single().localId)
+    }
+
+    @Test
+    fun `nothing is sent while the history cannot be read`() = runTest {
+        val dao = FakeRecipeTimelineEventDao(seed = pendingEvent("toast"))
+        val server = FakeServer(readFailure = httpError(404))
+
+        val result = RecipeTimelineRepository(server, FakeUsersApi(), dao).syncPendingEvents()
+
+        assertTrue(result.isFailure)
+        assertTrue(server.events.isEmpty())
+        assertEquals(1, dao.getPending().size)
+    }
+
+    @Test
+    fun `a sync during the first attempt does not send the event as well`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        val server = FakeServer(delayMillis = 50)
+        val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao)
+
+        val tap = async { repository.recordMadeThis("toast") }
+        val sync = async { repository.syncPendingEvents() }
+        tap.await()
+        sync.await()
+
+        assertEquals(1, server.events.size)
+        assertTrue(dao.getPending().isEmpty())
+    }
+
+    @Test
+    fun `old entries go out with their own time, once, and a deleted recipe stops nothing`() =
+        runTest {
+            val dao = FakeRecipeTimelineEventDao()
+            dao.upsertAll(
+                listOf(
+                    pendingEvent("deleted").copy(timestamp = 1_690_000_000_001),
+                    pendingEvent("toast").copy(timestamp = 1_700_000_000_123),
+                )
+            )
+            val server = FakeServer(deletedRecipe = "deleted")
+            val repository = RecipeTimelineRepository(server, FakeUsersApi(), dao)
+
+            repeat(3) { assertTrue(repository.syncPendingEvents().isSuccess) }
+
+            assertEquals(listOf("2023-11-14T22:13:20.123Z"), server.events.map { it.timestamp })
+            assertEquals(1, server.refusals)
+            assertEquals(1_690_000_000_001, dao.getForRecipe("deleted").single().timestamp)
+        }
+
+    @Test
+    fun `a refused entry can be tried again`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        dao.upsert(pendingEvent("toast").copy(pending = false, syncError = "Refused"))
+        val server = FakeServer()
+
+        RecipeTimelineRepository(server, FakeUsersApi(), dao).retryRefused("local-toast")
+
+        assertEquals(1, server.events.size)
+        assertEquals(null, dao.getForRecipe("toast").single().syncError)
     }
 
     private fun pendingEvent(recipeId: String) =
@@ -184,6 +287,12 @@ class RecipeTimelineRepositoryTest {
         override suspend fun getPending(): List<RecipeTimelineEventEntity> =
             state.value.values.filter { it.pending }
 
+        override suspend fun get(localId: String) = state.value[localId]
+
+        override fun observeRefusedCount(): Flow<Int> = state.map { events ->
+            events.values.count { it.syncError != null }
+        }
+
         override fun observeUnsentCount(): Flow<Int> = state.map { events ->
             events.values.count { it.pending }
         }
@@ -198,6 +307,63 @@ class RecipeTimelineRepositoryTest {
 
         override suspend fun delete(localId: String) {
             state.value = state.value - localId
+        }
+    }
+
+    /** Keeps what it was sent, like Mealie: no duplicate check, and 404 for a deleted recipe. */
+    private class FakeServer(
+        private var loseReplies: Int = 0,
+        private val pageSize: Int = 50,
+        private val deletedRecipe: String? = null,
+        private val readFailure: Throwable? = null,
+        private val delayMillis: Long = 0,
+    ) : TimelineApi {
+        val events = mutableListOf<RecipeTimelineEventDto>()
+        var refusals = 0
+
+        fun add(recipeId: String, timestamp: Long) =
+            RecipeTimelineEventDto(
+                    id = "server-${events.size + 1}",
+                    recipeId = recipeId,
+                    subject = "Ada made this",
+                    eventType = "comment",
+                    timestamp = java.time.Instant.ofEpochMilli(timestamp).toString(),
+                )
+                .also(events::add)
+
+        override suspend fun getEvents(
+            queryFilter: String,
+            orderDirection: String,
+            page: Int,
+            perPage: Int,
+        ): PagedResponseDto<RecipeTimelineEventDto> {
+            readFailure?.let { throw it }
+            val found = events.filter { "\"${it.recipeId}\"" in queryFilter }
+            val pages = found.chunked(pageSize)
+            return PagedResponseDto(
+                page = page,
+                perPage = pageSize,
+                total = found.size,
+                totalPages = pages.size,
+                items = pages.getOrElse(page - 1) { emptyList() },
+            )
+        }
+
+        override suspend fun createEvent(
+            request: RecipeTimelineEventInDto
+        ): RecipeTimelineEventDto {
+            if (request.recipeId == deletedRecipe) {
+                refusals++
+                throw httpError(404)
+            }
+            kotlinx.coroutines.delay(delayMillis)
+            val event =
+                add(
+                    request.recipeId,
+                    java.time.Instant.parse(request.timestamp).toEpochMilli(),
+                )
+            if (loseReplies-- > 0) throw IOException("connection reset")
+            return event
         }
     }
 

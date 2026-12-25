@@ -26,7 +26,13 @@ private const val REMOVED_DATA = "Your saved connection and offline recipe cache
 
 internal fun signOutPrompt(unsentChanges: UnsentChanges): LeaveServerPrompt =
     if (unsentChanges.total == 0) {
-        LeaveServerPrompt("Sign out?", REMOVED_DATA, stay = "Cancel", leave = "Sign out")
+        LeaveServerPrompt(
+            "Sign out?",
+            listOfNotNull(refusedEntriesText(unsentChanges.refusedMadeThis), REMOVED_DATA)
+                .joinToString(" "),
+            stay = "Cancel",
+            leave = "Sign out",
+        )
     } else {
         LeaveServerPrompt(
             title = "Sign out and lose changes?",
@@ -74,6 +80,14 @@ internal fun unsentChangesText(changes: UnsentChanges): String {
         else kinds.dropLast(1).joinToString() + " and " + kinds.last()
     return "$list ${if (changes.total == 1) "hasn't" else "haven't"} been sent yet."
 }
+
+/** Null when there are none. */
+internal fun refusedEntriesText(count: Int): String? =
+    when (count) {
+        0 -> null
+        1 -> "Mealie didn't accept 1 “I made this” entry. It is only on this phone."
+        else -> "Mealie didn't accept $count “I made this” entries. They are only on this phone."
+    }
 
 @Composable
 internal fun LeaveServerDialog(

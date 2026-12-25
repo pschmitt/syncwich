@@ -14,6 +14,8 @@ data class UnsentChanges(
     val favorites: Int = 0,
     val ratings: Int = 0,
     val madeThis: Int = 0,
+    /** Refused for good, so they are not waiting and not part of [total]. */
+    val refusedMadeThis: Int = 0,
 ) {
     val total: Int
         get() = shopping + favorites + ratings + madeThis
@@ -37,6 +39,7 @@ constructor(
             recipeActionDao.observeUnsentFavoriteCount(),
             recipeActionDao.observeUnsentRatingCount(),
             recipeTimelineEventDao.observeUnsentCount(),
+            recipeTimelineEventDao.observeRefusedCount(),
             ::UnsentChanges,
         )
 }

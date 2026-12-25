@@ -24,9 +24,7 @@ data class RecipeTimelineEventDto(
 
 /**
  * Request body for `POST /api/recipes/timeline/events` (`RecipeTimelineEventIn` in the public
- * v3.22.0 schema). The endpoint itself was never exercised with a live write - see
- * `RecipeTimelineRepository`'s kdoc - so this shape is confirmed from the schema plus the real
- * `comment`-type "<user> made this" events read back from a live instance, not from a live POST.
+ * v3.22.0 schema), accepted like this by Mealie 3.33.
  *
  * [eventType] has no default on purpose: the server requires it, and the app's `Json` leaves out
  * default values, so Mealie refused every event with a 422 while it had one.

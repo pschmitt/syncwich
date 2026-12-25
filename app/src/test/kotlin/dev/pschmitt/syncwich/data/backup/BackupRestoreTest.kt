@@ -238,6 +238,7 @@ class BackupRestoreTest {
                     "ALTER TABLE shopping_list_items DROP COLUMN deletePending",
                     "ALTER TABLE shopping_list_items DROP COLUMN syncError",
                     "DROP TABLE loaded_content",
+                    "ALTER TABLE recipe_timeline_events DROP COLUMN syncError",
                     "PRAGMA user_version=14",
                 )
             }

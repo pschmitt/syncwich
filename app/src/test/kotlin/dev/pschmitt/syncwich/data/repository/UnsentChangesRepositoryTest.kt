@@ -35,12 +35,22 @@ class UnsentChangesRepositoryTest {
             listOf(
                 RecipeTimelineEventEntity("a", "both", "You made this", pending = true),
                 RecipeTimelineEventEntity("b", "both", "Someone made this"),
+                RecipeTimelineEventEntity("c", "gone", "You made this", syncError = "Gone"),
             )
         )
 
         val unsent = UnsentChangesRepository(shopping, actions, timeline).observe().first()
 
-        assertEquals(UnsentChanges(shopping = 3, favorites = 1, ratings = 2, madeThis = 1), unsent)
+        assertEquals(
+            UnsentChanges(
+                shopping = 3,
+                favorites = 1,
+                ratings = 2,
+                madeThis = 1,
+                refusedMadeThis = 1,
+            ),
+            unsent,
+        )
         assertEquals(7, unsent.total)
     }
 

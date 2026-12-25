@@ -9,8 +9,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.syncwich.data.db.entity.RecipeTimelineEventEntity
+import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
 import java.time.Instant
@@ -83,7 +86,7 @@ fun RecipeTimelineScreen(
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         items(events, key = { it.localId }) { event ->
-                            RecipeTimelineEventRow(event)
+                            RecipeTimelineEventRow(event, onRetry = { viewModel.retry(event) })
                             HorizontalDivider()
                         }
                     }
@@ -94,7 +97,7 @@ fun RecipeTimelineScreen(
 }
 
 @Composable
-private fun RecipeTimelineEventRow(event: RecipeTimelineEventEntity) {
+internal fun RecipeTimelineEventRow(event: RecipeTimelineEventEntity, onRetry: () -> Unit) {
     val message = event.eventMessage?.takeIf { it.isNotBlank() }
     val supportingText =
         listOfNotNull(formatTimelineTimestamp(event.timestamp).takeIf { it.isNotBlank() }, message)
@@ -102,7 +105,19 @@ private fun RecipeTimelineEventRow(event: RecipeTimelineEventEntity) {
 
     ListItem(
         headlineContent = { Text(event.subject) },
-        supportingContent = if (supportingText.isNotBlank()) ({ Text(supportingText) }) else null,
+        supportingContent =
+            if (supportingText.isBlank() && event.syncError == null) null
+            else {
+                {
+                    Column {
+                        if (supportingText.isNotBlank()) Text(supportingText)
+                        event.syncError?.let {
+                            Text("Refused: $it", color = MaterialTheme.colorScheme.error)
+                            IconTextButton("Try again", Icons.Filled.Refresh, onRetry)
+                        }
+                    }
+                }
+            },
         leadingContent = {
             Icon(
                 imageVector =
@@ -112,7 +127,15 @@ private fun RecipeTimelineEventRow(event: RecipeTimelineEventEntity) {
             )
         },
         trailingContent =
-            if (event.pending) {
+            if (event.syncError != null) {
+                {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else if (event.pending) {
                 {
                     Icon(
                         imageVector = Icons.Filled.CloudOff,
