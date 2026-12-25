@@ -50,18 +50,18 @@ class CookingStepsTest {
                 eventType = type,
                 timestamp = day * 86_400_000L,
             )
-        assertEquals(
-            listOf(LocalDate.ofEpochDay(20), LocalDate.ofEpochDay(10)),
-            cookingDates(
-                listOf(
-                    event("1", "Recipe Created", "system", 1),
-                    event("2", "Sam made this", "comment", 10),
-                    event("3", "You made this", "comment", 20),
-                    event("4", "Too salty", "comment", 21),
-                ),
-                ZoneOffset.UTC,
-            ),
-        )
+        val events =
+            listOf(
+                event("1", "Recipe Created", "system", 1),
+                event("2", "Sam made this", "comment", 10),
+                event("3", "You made this", "comment", 20),
+                event("4", "Too salty", "comment", 21),
+            )
+        val dates = listOf(LocalDate.ofEpochDay(20), LocalDate.ofEpochDay(10))
+        assertEquals(CookingHistory(dates, true), cookingHistory(events, ZoneOffset.UTC))
+        // Without the start of the timeline there may be more.
+        assertEquals(CookingHistory(dates, false), cookingHistory(events.drop(1), ZoneOffset.UTC))
+        assertEquals(mapOf("r" to dates.first()), lastCooked(events, ZoneOffset.UTC))
     }
 
     @Test
@@ -70,12 +70,21 @@ class CookingStepsTest {
         val october = LocalDate.of(2026, 10, 4)
         assertEquals(
             "35 minutes. Made twice, last in October.",
-            recipeSummaryLine("35 minutes", listOf(october, october.minusDays(9)), null, today),
+            recipeSummaryLine(
+                "35 minutes",
+                CookingHistory(listOf(october, october.minusDays(9)), true),
+                null,
+                today,
+            ),
         )
         assertEquals(
             "Last made in May 2025.",
-            recipeSummaryLine(null, emptyList(), "2025-05-02T10:00:00", today),
+            recipeSummaryLine(null, CookingHistory(), "2025-05-02T10:00:00", today),
         )
-        assertNull(recipeSummaryLine(" ", emptyList(), null, today))
+        assertEquals(
+            "Last made in October.",
+            recipeSummaryLine(null, CookingHistory(listOf(october), false), null, today),
+        )
+        assertNull(recipeSummaryLine(" ", CookingHistory(), null, today))
     }
 }

@@ -8,6 +8,7 @@ import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
 import dev.pschmitt.syncwich.data.repository.MealPlanRepository
 import dev.pschmitt.syncwich.data.repository.RecipeHistoryRepository
 import dev.pschmitt.syncwich.data.repository.RecipeRepository
+import dev.pschmitt.syncwich.data.repository.RecipeTimelineRepository
 import dev.pschmitt.syncwich.data.repository.ShoppingListRepository
 import dev.pschmitt.syncwich.data.repository.UnsentChangesRepository
 import dev.pschmitt.syncwich.data.settings.SettingsRepository
@@ -19,6 +20,7 @@ import dev.pschmitt.syncwich.sync.SyncStatusRepository
 import dev.pschmitt.syncwich.sync.SyncStatusState
 import dev.pschmitt.syncwich.ui.common.RefreshState
 import dev.pschmitt.syncwich.ui.recipes.decodeRecipeDetail
+import dev.pschmitt.syncwich.ui.recipes.lastCooked
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -118,6 +120,7 @@ constructor(
     private val mealPlanRepository: MealPlanRepository,
     shoppingListRepository: ShoppingListRepository,
     unsentChangesRepository: UnsentChangesRepository,
+    timelineRepository: RecipeTimelineRepository,
     private val json: Json,
 ) : ViewModel() {
 
@@ -135,10 +138,20 @@ constructor(
 
     private val favoriteRecipes = recipeRepository.observeFavoriteRecipes()
 
+    /** Mealie reports the last cooking in the timeline, not with the recipe any more. */
+    private val recipes: Flow<List<RecipeSummaryEntity>> =
+        combine(
+                recipeRepository.observeRecipes(),
+                timelineRepository.observeRecent().map(::lastCooked).distinctUntilChanged(),
+            ) { recipes, cooked ->
+                recipes.map { recipe ->
+                    cooked[recipe.id]?.let { recipe.copy(lastMade = it.toString()) } ?: recipe
+                }
+            }
+            .flowOn(Dispatchers.Default)
+
     private val recipeSections =
-        combine(recipeRepository.observeRecipes(), recipeHistoryRepository.recipeIds) {
-            recipes,
-            historyIds ->
+        combine(recipes, recipeHistoryRepository.recipeIds) { recipes, historyIds ->
             recipes to recipesForHistory(historyIds, recipes)
         }
 
@@ -188,7 +201,7 @@ constructor(
         currentDate().flatMapLatest { today ->
             combine(
                 mealPlanRepository.observeMealPlan(today, lastPlannedDay(today)),
-                recipeRepository.observeRecipes(),
+                recipes,
             ) { entries, recipes ->
                 tonightPlan(today, entries, recipes)
             }

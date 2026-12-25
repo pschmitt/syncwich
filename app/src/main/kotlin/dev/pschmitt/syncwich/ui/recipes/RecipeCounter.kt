@@ -92,19 +92,19 @@ internal fun AmountText(line: AmountLine, style: TextStyle, amountWidth: Dp) {
 /** "35 minutes. Made twice, last in October."; null when nothing is known. */
 internal fun recipeSummaryLine(
     totalTime: String?,
-    cookedOn: List<LocalDate>,
+    cooked: CookingHistory,
     lastMade: String?,
     today: LocalDate,
 ): String? {
-    val last = cookedOn.firstOrNull() ?: lastMade?.let(::parseMealieDate)
+    val last = cooked.dates.firstOrNull() ?: lastMade?.let(::parseMealieDate)
     val month = last?.let { monthName(it, today) }
     val made =
         when {
             month == null -> null
-            cookedOn.isEmpty() -> "Last made in $month."
-            cookedOn.size == 1 -> "Made once, in $month."
-            cookedOn.size == 2 -> "Made twice, last in $month."
-            else -> "Made ${cookedOn.size} times, last in $month."
+            !cooked.isComplete || cooked.dates.isEmpty() -> "Last made in $month."
+            cooked.dates.size == 1 -> "Made once, in $month."
+            cooked.dates.size == 2 -> "Made twice, last in $month."
+            else -> "Made ${cooked.dates.size} times, last in $month."
         }
     val time = totalTime?.trim()?.trimEnd('.')?.takeIf(String::isNotEmpty)?.let { "$it." }
     return listOfNotNull(time, made).joinToString(" ").takeIf(String::isNotEmpty)
@@ -113,7 +113,7 @@ internal fun recipeSummaryLine(
 @Composable
 internal fun RecipeHeading(
     recipe: RecipeDetailDto,
-    cookedOn: List<LocalDate>,
+    cooked: CookingHistory,
     servings: Double,
     onServingsChange: (Double) -> Unit,
 ) {
@@ -123,7 +123,7 @@ internal fun RecipeHeading(
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier.semantics { heading() },
         )
-        recipeSummaryLine(recipe.totalTime, cookedOn, recipe.lastMade, LocalDate.now())?.let {
+        recipeSummaryLine(recipe.totalTime, cooked, recipe.lastMade, LocalDate.now())?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodyLarge,

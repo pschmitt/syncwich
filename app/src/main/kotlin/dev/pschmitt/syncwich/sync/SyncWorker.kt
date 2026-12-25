@@ -100,9 +100,13 @@ constructor(
                     syncStep("Refreshing favorites and ratings…") {
                         recipeActionRepository.refreshFromServer()
                     },
-                    // Retries any “I made this” taps recorded while offline.
+                    // Retries any “I made this” taps recorded while offline, then brings in what
+                    // was
+                    // cooked according to the web or another phone.
                     syncStep("Syncing cooking events…") {
-                        recipeTimelineRepository.syncPendingEvents()
+                        recipeTimelineRepository.syncPendingEvents().mapCatching {
+                            recipeTimelineRepository.refreshRecent().getOrThrow()
+                        }
                     },
                     syncStep("Refreshing categories…") { categoryRepository.refreshCategories() },
                     syncStep("Refreshing tags…") { tagRepository.refreshTags() },

@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -147,7 +148,6 @@ import dev.pschmitt.syncwich.data.image.isSafeRecipeImageUrl
 import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
-import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -331,7 +331,7 @@ fun RecipeDetailScreen(
                         onEditIngredient = onEditIngredient,
                         servings = servings,
                         onServingsChange = { chosenServings = it },
-                        cookedOn = state.cookedOn,
+                        cooked = state.cooked,
                         listState = listState,
                         topPadding = innerPadding.calculateTopPadding(),
                         banner = {
@@ -519,7 +519,7 @@ internal fun RecipeDetailContent(
     modifier: Modifier = Modifier,
     servings: Double = recipe.recipeServings?.takeIf { it > 0 } ?: 1.0,
     onServingsChange: (Double) -> Unit = {},
-    cookedOn: List<LocalDate> = emptyList(),
+    cooked: CookingHistory = CookingHistory(),
     listState: LazyListState = rememberLazyListState(),
     topPadding: Dp = 0.dp,
     banner: @Composable () -> Unit = {},
@@ -554,7 +554,7 @@ internal fun RecipeDetailContent(
         item {
             RecipeHeading(
                 recipe = recipe,
-                cookedOn = cookedOn,
+                cooked = cooked,
                 servings = servings,
                 onServingsChange = onServingsChange,
             )
@@ -581,7 +581,8 @@ internal fun RecipeDetailContent(
         if (recipe.recipeInstructions.isNotEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    colors = recipeCardColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column {
                         SectionHeader(
@@ -622,7 +623,8 @@ internal fun RecipeDetailContent(
         if (toolNames.isNotEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    colors = recipeCardColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column {
                         SectionHeader(icon = Icons.Filled.Build, title = "Required tools")
@@ -653,7 +655,8 @@ internal fun RecipeDetailContent(
         ) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    colors = recipeCardColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         if (times.isNotEmpty()) {
@@ -697,7 +700,8 @@ internal fun RecipeDetailContent(
         if (recipe.nutrition != null && recipe.nutrition.hasAnyValue()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    colors = recipeCardColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column {
                         SectionHeader(icon = Icons.Filled.LocalFireDepartment, title = "Nutrition")
@@ -710,7 +714,8 @@ internal fun RecipeDetailContent(
         if (recipe.notes.isNotEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    colors = recipeCardColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column {
                         SectionHeader(icon = Icons.AutoMirrored.Filled.StickyNote2, title = "Notes")
@@ -819,6 +824,11 @@ internal fun RecipeTitleImage(
     }
 }
 
+/** Neutral cards would look like stains on the tinted page. */
+@Composable
+private fun recipeCardColors() =
+    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+
 @Composable
 internal fun RecipeMetadataCard(
     categories: List<dev.pschmitt.syncwich.data.api.dto.OrganizerDto> = emptyList(),
@@ -828,7 +838,10 @@ internal fun RecipeMetadataCard(
     onOpenTag: (String) -> Unit,
     onOpenCookbook: (String) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Card(
+        colors = recipeCardColors(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

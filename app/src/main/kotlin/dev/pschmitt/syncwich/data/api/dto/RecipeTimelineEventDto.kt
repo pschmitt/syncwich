@@ -27,12 +27,15 @@ data class RecipeTimelineEventDto(
  * v3.22.0 schema). The endpoint itself was never exercised with a live write - see
  * `RecipeTimelineRepository`'s kdoc - so this shape is confirmed from the schema plus the real
  * `comment`-type "<user> made this" events read back from a live instance, not from a live POST.
+ *
+ * [eventType] has no default on purpose: the server requires it, and the app's `Json` leaves out
+ * default values, so Mealie refused every event with a 422 while it had one.
  */
 @Serializable
 data class RecipeTimelineEventInDto(
     val recipeId: String,
     val subject: String,
-    val eventType: String = "comment",
+    val eventType: String,
     val eventMessage: String? = null,
     val timestamp: String,
 )

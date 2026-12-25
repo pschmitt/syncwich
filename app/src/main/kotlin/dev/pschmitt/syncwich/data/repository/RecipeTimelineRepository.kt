@@ -48,6 +48,9 @@ constructor(
     fun observe(recipeId: String): Flow<List<RecipeTimelineEventEntity>> =
         recipeTimelineEventDao.observeForRecipe(recipeId)
 
+    fun observeRecent(): Flow<List<RecipeTimelineEventEntity>> =
+        recipeTimelineEventDao.observeRecent()
+
     /**
      * Records a durable "I made this" event, retried later by [syncPendingEvents] on failure.
      *
@@ -88,6 +91,18 @@ constructor(
                     recipeTimelineEventDao.upsertAll(response.items.map { it.toEntity() })
                 }
                 .onFailure { Timber.w(it, "Timeline refresh failed; keeping cached events") }
+        }
+
+    /**
+     * The latest events of all recipes in one request. Current Mealie versions no longer report
+     * `lastMade` with a recipe, so this is how the app knows what was cooked lately.
+     */
+    suspend fun refreshRecent(): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            attempt {
+                val response = timelineApi.getEvents(queryFilter = "eventType=\"comment\"")
+                recipeTimelineEventDao.upsertAll(response.items.map { it.toEntity() })
+            }
         }
 
     /**

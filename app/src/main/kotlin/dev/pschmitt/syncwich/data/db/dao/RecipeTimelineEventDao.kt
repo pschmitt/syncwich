@@ -18,6 +18,13 @@ interface RecipeTimelineEventDao {
     )
     suspend fun getForRecipe(recipeId: String): List<RecipeTimelineEventEntity>
 
+    /** What was cooked last over all recipes; "system" events are not about cooking. */
+    @Query(
+        "SELECT * FROM recipe_timeline_events WHERE eventType != 'system' " +
+            "ORDER BY timestamp DESC LIMIT 200"
+    )
+    fun observeRecent(): Flow<List<RecipeTimelineEventEntity>>
+
     @Query("SELECT * FROM recipe_timeline_events WHERE pending = 1 ORDER BY updatedAt ASC")
     suspend fun getPending(): List<RecipeTimelineEventEntity>
 

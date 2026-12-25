@@ -2493,3 +2493,36 @@ made to a live server.
 - [x] Restoring asks first when it would lose changes that are not sent yet
 - [x] The catalogs (foods, tools, units, labels, recipe actions) are part of a restore too
 - [ ] Verify on a device: restore a 1.0.12 backup, and one made by this version
+
+## SW-155: The start page is about tonight's dinner
+
+- [x] The planned dinner fills the top, with "Cook" and a button to swap it. Without a plan it offers to
+      pick one. Everything comes from the cached meal plan
+- [x] A hint counts the open shopping items that tonight's recipe needs
+- [x] The rest of the week, with a "+" for open days; planning needs a connection, and says so
+- [x] Sync only shows when something waits, was refused, or the data is from another day
+- [x] Recently viewed, recently added, and favorite recipes stay below
+
+## SW-156: A shopping list for one thumb
+
+- [x] Large rows with the amount on the right, an add field that is always in reach (a comma starts
+      the next item), and a count of what is left
+- [x] The Shopping tab opens the list itself when there is only one
+- [ ] Group by aisle: needs Mealie's labels in the local database
+
+## SW-157: Recipes for the counter
+
+- [x] Servings stepper that scales the amounts, ingredients before the steps, and "Start cooking" and
+      "Add ingredients to shopping" always in reach
+- [x] Cooking screen: one step at a time, its ingredients, and an in-app timer when the step names a
+      duration. "Done, I made this" records it, also offline
+- [ ] Let the timer ring when the app is closed (needs an alarm or a notification)
+- [ ] Verify on a device: timer sound, and the screen staying on
+
+## SW-158: "I made this" never reached Mealie
+
+- [x] Mealie refused every event with a 422 because the request left out `eventType`, and the app then
+      dropped it from the queue. It is sent now
+- [x] Current Mealie versions no longer report `lastMade` with a recipe. "Cooked lately" and "last made"
+      come from the timeline, which every sync refreshes for all recipes
+- [ ] Decide what to do with older entries that were refused: they are only in the local timeline

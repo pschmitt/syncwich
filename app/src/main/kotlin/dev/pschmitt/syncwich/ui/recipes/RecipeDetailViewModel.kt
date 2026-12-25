@@ -62,7 +62,7 @@ sealed interface RecipeDetailUiState {
         val ingredientChecklistEnabled: Boolean = false,
         val refreshError: String? = null,
         /** When the recipe was cooked, as far as its timeline is on this phone; newest first. */
-        val cookedOn: List<LocalDate> = emptyList(),
+        val cooked: CookingHistory = CookingHistory(),
     ) : RecipeDetailUiState
 }
 
@@ -200,12 +200,12 @@ constructor(
             }
             .distinctUntilChanged()
 
-    private val cookedOn: Flow<List<LocalDate>> = effectiveRecipeId.flatMapLatest { recipeId ->
-        recipeTimelineRepository.observe(recipeId).map(::cookingDates)
+    private val cooked: Flow<CookingHistory> = effectiveRecipeId.flatMapLatest { recipeId ->
+        recipeTimelineRepository.observe(recipeId).map(::cookingHistory)
     }
 
     private val presentationSettings =
-        combine(ingredientChecklistEnabled, cookbooks, cookedOn, ::Triple)
+        combine(ingredientChecklistEnabled, cookbooks, cooked, ::Triple)
 
     val uiState: StateFlow<RecipeDetailUiState> =
         combine(
@@ -229,7 +229,7 @@ constructor(
                     cookbooks = books,
                     completedStepIndexes = completedSteps,
                     ingredientChecklistEnabled = checklistEnabled,
-                    cookedOn = cooked,
+                    cooked = cooked,
                 )
             }
             .stateIn(
@@ -332,17 +332,39 @@ constructor(
 }
 
 /**
- * The "made this" events of a timeline; Mealie also records creating a recipe there, as a system
- * event.
+ * When a recipe was cooked, newest first. [isComplete] is false while only some of its events are
+ * on this phone, so nobody is told that a favorite was made just once.
  */
-internal fun cookingDates(
+data class CookingHistory(
+    val dates: List<LocalDate> = emptyList(),
+    val isComplete: Boolean = false,
+)
+
+/** Mealie starts every timeline with a "system" event for creating the recipe. */
+internal fun cookingHistory(
     events: List<RecipeTimelineEventEntity>,
     zone: ZoneId = ZoneId.systemDefault(),
-): List<LocalDate> =
+): CookingHistory =
+    CookingHistory(
+        dates = events.filter(::isCooking).map { it.date(zone) }.sortedDescending(),
+        isComplete = events.any { it.eventType == "system" },
+    )
+
+/** The last cooking of each recipe, by recipe id. */
+internal fun lastCooked(
+    events: List<RecipeTimelineEventEntity>,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Map<String, LocalDate> =
     events
-        .filter { it.eventType != "system" && it.subject.contains("made this", ignoreCase = true) }
-        .map { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
-        .sortedDescending()
+        .filter(::isCooking)
+        .groupBy { it.recipeId }
+        .mapValues { (_, cooked) -> cooked.maxOf { it.date(zone) } }
+
+private fun isCooking(event: RecipeTimelineEventEntity) =
+    event.eventType != "system" && event.subject.contains("made this", ignoreCase = true)
+
+private fun RecipeTimelineEventEntity.date(zone: ZoneId): LocalDate =
+    Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
 
 private data class RecipeDetailPresentation(
     val recipe: RecipeDetailDto,
@@ -359,7 +381,7 @@ internal fun recipeDetailUiState(
     cookbooks: List<CookbookEntity> = emptyList(),
     completedStepIndexes: Set<Int> = emptySet(),
     ingredientChecklistEnabled: Boolean = false,
-    cookedOn: List<LocalDate> = emptyList(),
+    cooked: CookingHistory = CookingHistory(),
 ): RecipeDetailUiState =
     when {
         recipe != null ->
@@ -372,7 +394,7 @@ internal fun recipeDetailUiState(
                 completedStepIndexes = completedStepIndexes,
                 ingredientChecklistEnabled = ingredientChecklistEnabled,
                 refreshError = refresh.errorMessage,
-                cookedOn = cookedOn,
+                cooked = cooked,
             )
         refresh.isRefreshing -> RecipeDetailUiState.Loading
         else -> RecipeDetailUiState.Unavailable(refresh.errorMessage)

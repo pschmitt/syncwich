@@ -110,11 +110,13 @@ class TonightTest {
                 item("2", "Tofu"),
                 item("3", "Salt", checked = true),
                 item("4", "Coffee", list = "other"),
+                item("5", "1 cucumber"),
+                item("6", "sea salt"),
             )
         val hint = shoppingHint(ingredients, items)
         assertEquals("2 things missing for tonight", hint?.text)
         assertEquals("l", hint?.listId)
-        assertEquals("3 things left to buy", shoppingHint(emptyList(), items)?.text)
+        assertEquals("5 things left to buy", shoppingHint(emptyList(), items)?.text)
         assertNull(shoppingHint(ingredients, items.map { it.copy(checked = true) }))
     }
 

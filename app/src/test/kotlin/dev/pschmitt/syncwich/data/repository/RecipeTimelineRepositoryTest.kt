@@ -10,11 +10,14 @@ import dev.pschmitt.syncwich.data.api.dto.UserRatingSummariesDto
 import dev.pschmitt.syncwich.data.api.dto.UserRatingUpdateDto
 import dev.pschmitt.syncwich.data.db.dao.RecipeTimelineEventDao
 import dev.pschmitt.syncwich.data.db.entity.RecipeTimelineEventEntity
+import dev.pschmitt.syncwich.di.NetworkModule
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -23,6 +26,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecipeTimelineRepositoryTest {
+
+    @Test
+    fun `the request names its event type, which Mealie requires`() {
+        val body =
+            NetworkModule.provideJson()
+                .encodeToJsonElement(
+                    RecipeTimelineEventInDto.serializer(),
+                    RecipeTimelineEventInDto(
+                        recipeId = "recipe-1",
+                        subject = "Ada made this",
+                        eventType = "comment",
+                        timestamp = "2026-12-25T18:00:00Z",
+                    ),
+                )
+                .jsonObject
+
+        assertEquals("comment", body["eventType"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `recent events of all recipes are cached`() = runTest {
+        val dao = FakeRecipeTimelineEventDao()
+        val event =
+            RecipeTimelineEventDto(
+                id = "server-9",
+                recipeId = "recipe-9",
+                subject = "Ada made this",
+                eventType = "comment",
+                timestamp = "2026-12-20T18:00:00Z",
+            )
+        val repository =
+            RecipeTimelineRepository(FakeTimelineApi(events = listOf(event)), FakeUsersApi(), dao)
+
+        assertTrue(repository.refreshRecent().isSuccess)
+        assertEquals(listOf("server-9"), dao.getForRecipe("recipe-9").map { it.localId })
+        assertTrue(
+            RecipeTimelineRepository(
+                    FakeTimelineApi(failure = IOException("offline")),
+                    FakeUsersApi(),
+                    dao,
+                )
+                .refreshRecent()
+                .isFailure
+        )
+    }
 
     @Test
     fun `made-this event is durable and pending when the network is unavailable`() = runTest {
@@ -121,6 +169,10 @@ class RecipeTimelineRepositoryTest {
         RecipeTimelineEventDao {
         private val state = MutableStateFlow(seed?.let { mapOf(it.localId to it) } ?: emptyMap())
 
+        override fun observeRecent(): Flow<List<RecipeTimelineEventEntity>> = state.map { events ->
+            events.values.filter { it.eventType != "system" }
+        }
+
         override fun observeForRecipe(recipeId: String): Flow<List<RecipeTimelineEventEntity>> =
             state.map { events ->
                 events.values.filter { it.recipeId == recipeId }
@@ -150,6 +202,7 @@ class RecipeTimelineRepositoryTest {
     }
 
     private class FakeTimelineApi(
+        private val events: List<RecipeTimelineEventDto> = emptyList(),
         private val failure: Throwable? = null,
         private val onCreate: (RecipeTimelineEventInDto) -> Unit = {},
     ) : TimelineApi {
@@ -165,9 +218,9 @@ class RecipeTimelineRepositoryTest {
             return PagedResponseDto(
                 page = 1,
                 perPage = perPage,
-                total = 0,
-                totalPages = 0,
-                items = emptyList(),
+                total = events.size,
+                totalPages = 1,
+                items = events,
             )
         }
 

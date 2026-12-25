@@ -7,6 +7,7 @@ import dev.pschmitt.syncwich.data.db.entity.ShoppingListItemEntity
 import dev.pschmitt.syncwich.sync.SyncStatus
 import dev.pschmitt.syncwich.sync.SyncStatusState
 import dev.pschmitt.syncwich.sync.UNREACHABLE_MESSAGE
+import dev.pschmitt.syncwich.ui.recipes.foodKey
 import dev.pschmitt.syncwich.ui.recipes.ingredientLine
 import dev.pschmitt.syncwich.ui.recipes.isSameFood
 import dev.pschmitt.syncwich.ui.recipes.splitAmount
@@ -111,15 +112,24 @@ internal fun shoppingHint(
 ): ShoppingHint? {
     val open = items.filterNot { it.checked }
     if (open.isEmpty()) return null
-    val foods = ingredients.mapNotNull { ingredientLine(it)?.name }
-    val missing = open.filter { item ->
-        val name = splitAmount(item.display).name
-        foods.any { isSameFood(it, name) }
-    }
+    // One open item for each ingredient that has any. An item of the very same name decides over
+    // similar ones: "spring onions" that are ticked off are not missing because of "onions".
+    val missing =
+        ingredients
+            .mapNotNull { ingredientLine(it)?.name }
+            .distinctBy(::foodKey)
+            .mapNotNull { food ->
+                val same = items.filter { foodKey(itemName(it)) == foodKey(food) }
+                same
+                    .ifEmpty { items.filter { isSameFood(food, itemName(it)) } }
+                    .firstOrNull { !it.checked }
+            }
     val counted = missing.ifEmpty { open }
     val list = counted.groupBy { it.shoppingListId }.maxBy { it.value.size }.key
     return ShoppingHint(counted.size, list, forTonight = missing.isNotEmpty())
 }
+
+private fun itemName(item: ShoppingListItemEntity) = splitAmount(item.display).name
 
 enum class SyncNoticeKind {
     FIX,
