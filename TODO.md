@@ -2530,3 +2530,5 @@ made to a live server.
 - [x] A refused event keeps the reason and shows it in the timeline and the sync settings
 - [x] Before an event is sent again, Mealie is asked whether it already has it, so a lost reply makes no
       duplicate
+- [x] Entries that 1.1.0 and earlier marked as sent although they were refused go out once, with their
+      original time

@@ -202,8 +202,17 @@ val MIGRATION_16_17 =
         }
     }
 
+/**
+ * Up to 1.1.0 every "I made this" was refused because the request was incomplete, and then marked
+ * as sent. Those entries still carry the placeholder subject, which the server's own never do, and
+ * go back in the queue once. RecipeTimelineRepository looks for each of them on the server first.
+ */
 internal val MIGRATION_16_17_STATEMENTS =
-    listOf("ALTER TABLE recipe_timeline_events ADD COLUMN syncError TEXT")
+    listOf(
+        "ALTER TABLE recipe_timeline_events ADD COLUMN syncError TEXT",
+        "UPDATE recipe_timeline_events SET pending = 1 " +
+            "WHERE pending = 0 AND subject = 'You made this' AND eventType = 'comment'",
+    )
 
 val MIGRATIONS = arrayOf(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
 
