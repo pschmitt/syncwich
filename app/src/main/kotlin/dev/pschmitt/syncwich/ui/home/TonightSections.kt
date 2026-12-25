@@ -227,7 +227,8 @@ internal fun Plate(imageUrl: String?, size: Dp, rim: Color, modifier: Modifier =
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(size).clip(CircleShape),
             )
-        } else {
+        } else if (size < LARGE_PLATE) {
+            // The large one is partly behind the status bar, whose icons would run into this.
             Icon(
                 Icons.Filled.Restaurant,
                 contentDescription = null,
@@ -237,6 +238,8 @@ internal fun Plate(imageUrl: String?, size: Dp, rim: Color, modifier: Modifier =
         }
     }
 }
+
+private val LARGE_PLATE = 100.dp
 
 @Composable
 private fun SyncNoticePill(notice: SyncNotice, onClick: () -> Unit) {

@@ -83,6 +83,8 @@ class ScreenshotTest {
 
             device.tap(By.text("Recipes"))
             check(device.wait(Until.hasObject(By.text("Search recipes")), 15_000))
+            check(device.wait(Until.hasObject(By.text("Crispy Potato Breakfast Hash")), 30_000))
+            Thread.sleep(2_000)
             Screengrab.screenshot("02_recipes")
 
             device.tap(By.text("Shopping"))

@@ -64,7 +64,14 @@ internal fun SyncStatusCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(syncStatusHeadline(status), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (unsent.total > 0 && status.state == SyncStatusState.SYNCED) {
+                        "Waiting to send"
+                    } else {
+                        syncStatusHeadline(status)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 Text(
                     syncStatusDetails(status),
                     style = MaterialTheme.typography.bodySmall,
