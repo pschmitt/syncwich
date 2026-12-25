@@ -17,26 +17,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.RestaurantMenu
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,12 +47,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import dev.pschmitt.syncwich.data.api.recipeImageUrl
 import dev.pschmitt.syncwich.data.db.entity.RecipeSummaryEntity
-import dev.pschmitt.syncwich.ui.common.NavigationTitle
-import dev.pschmitt.syncwich.ui.common.PlaceholderScreen
+import dev.pschmitt.syncwich.sync.SyncStatusState
+import dev.pschmitt.syncwich.ui.common.IconTextButton
 import dev.pschmitt.syncwich.ui.common.RefreshErrorBanner
 import dev.pschmitt.syncwich.ui.common.RefreshWaitingBanner
-import dev.pschmitt.syncwich.ui.navigation.TopLevelDestination
 import dev.pschmitt.syncwich.ui.recipes.formatRating
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,118 +62,222 @@ fun HomeScreen(
     onFavoritesClick: () -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onMealClick: (recipeId: String, slug: String) -> Unit = { _, _ -> },
+    onCookClick: (recipeId: String, slug: String) -> Unit = { _, _ -> },
+    onShoppingListClick: (listId: String) -> Unit = {},
+    onMealPlanClick: () -> Unit = {},
+    onSyncNoticeClick: () -> Unit = onSettingsClick,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val hasCachedRecipes =
-        uiState.recentlyViewedRecipes.isNotEmpty() ||
-            uiState.recentlyAddedRecipes.isNotEmpty() ||
-            uiState.recentlyCookedRecipes.isNotEmpty() ||
-            uiState.favoriteRecipes.isNotEmpty()
+    val planMessage by viewModel.planMessage.collectAsStateWithLifecycle()
+    val isPlanning by viewModel.isPlanning.collectAsStateWithLifecycle()
+    var pickFor by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { NavigationTitle(TopLevelDestination.HOME.icon, "Home") },
-                actions = {
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
+    Box(modifier = modifier.fillMaxSize()) {
         PullToRefreshBox(
             isRefreshing = uiState.refreshState.isRefreshing,
             onRefresh = viewModel::refresh,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                item { HomeSyncStatusCard(status = uiState.syncStatus) }
-                uiState.waitingMessage?.let { message ->
-                    item { RefreshWaitingBanner(message) }
-                }
-                item {
-                    RefreshErrorBanner(
-                        errorMessage = uiState.refreshState.errorMessage,
-                        onRetry = viewModel::refresh,
-                    )
-                }
-                if (!hasCachedRecipes && !uiState.refreshState.isRefreshing) {
-                    item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(240.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            PlaceholderScreen(
-                                icon = Icons.Filled.Home,
-                                title = "Your recipe home",
-                                subtitle =
-                                    "Syncwich will show recent and favorite recipes here. Pull to refresh or browse the recipe library.",
-                                modifier = Modifier.fillMaxSize(),
-                                onRetry = viewModel::refresh,
-                            )
-                        }
+            if (uiState.isLoaded) {
+                HomeContent(
+                    uiState = uiState,
+                    isPlanning = isPlanning,
+                    onRecipeClick = onRecipeClick,
+                    onRecipesClick = onRecipesClick,
+                    onFavoritesClick = onFavoritesClick,
+                    onSettingsClick = onSettingsClick,
+                    onMealClick = onMealClick,
+                    onCookClick = onCookClick,
+                    onShoppingListClick = onShoppingListClick,
+                    onMealPlanClick = onMealPlanClick,
+                    onSyncNoticeClick = onSyncNoticeClick,
+                    onPick = { pickFor = it.toString() },
+                    onPlanTonight = { viewModel.planRecipe(uiState.plan.today, it, null) },
+                    onRefresh = viewModel::refresh,
+                )
+            }
+        }
+        planMessage?.let { message ->
+            PlanMessageBar(
+                message = message,
+                onAction = { viewModel.runPlanAction(message.action) },
+                onTimeout = viewModel::dismissPlanMessage,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            )
+        }
+    }
+
+    pickFor?.let(LocalDate::parse)?.let { date ->
+        val planned = uiState.plan.dinner?.takeIf { date == uiState.plan.today }
+        MealPickerSheet(
+            title =
+                if (date == uiState.plan.today) "What's for tonight?"
+                else "What's for ${weekday(date)}?",
+            recipes = uiState.allRecipes,
+            serverUrl = uiState.serverUrl,
+            today = uiState.plan.today,
+            onPick = {
+                pickFor = null
+                viewModel.planRecipe(date, it, planned)
+            },
+            onRemove =
+                planned?.let {
+                    {
+                        pickFor = null
+                        viewModel.removeMeal(it)
                     }
-                }
-                if (uiState.recentlyViewedRecipes.isNotEmpty()) {
-                    item {
-                        RecipeSection(
-                            title = "Recently viewed",
-                            icon = Icons.Filled.History,
-                            iconTestTag = "recently-viewed",
-                            recipes = uiState.recentlyViewedRecipes,
-                            serverUrl = uiState.serverUrl,
-                            onRecipeClick = onRecipeClick,
-                            onSeeAll = onRecipesClick,
-                        )
-                    }
-                }
-                if (uiState.recentlyAddedRecipes.isNotEmpty()) {
-                    item {
-                        RecipeSection(
-                            title = "Recently added",
-                            icon = Icons.Filled.NewReleases,
-                            iconTestTag = "recently-added",
-                            recipes = uiState.recentlyAddedRecipes,
-                            serverUrl = uiState.serverUrl,
-                            onRecipeClick = onRecipeClick,
-                            onSeeAll = onRecipesClick,
-                        )
-                    }
-                }
-                if (uiState.recentlyCookedRecipes.isNotEmpty()) {
-                    item {
-                        RecipeSection(
-                            title = "Cooked recently",
-                            icon = Icons.Filled.RestaurantMenu,
-                            iconTestTag = "cooked-recently",
-                            recipes = uiState.recentlyCookedRecipes,
-                            serverUrl = uiState.serverUrl,
-                            onRecipeClick = onRecipeClick,
-                            onSeeAll = onRecipesClick,
-                        )
-                    }
-                }
-                if (uiState.favoriteRecipes.isNotEmpty()) {
-                    item {
-                        FavoriteSection(
-                            recipes = uiState.favoriteRecipes,
-                            serverUrl = uiState.serverUrl,
-                            onRecipeClick = onRecipeClick,
-                            onOpenFavorites = onFavoritesClick,
-                        )
-                    }
-                }
+                },
+            onDismiss = { pickFor = null },
+        )
+    }
+}
+
+/** Home as a function of its state: tonight first, the rest of the week, then the recipe rows. */
+@Composable
+internal fun HomeContent(
+    uiState: HomeUiState,
+    isPlanning: Boolean,
+    onRecipeClick: (RecipeSummaryEntity) -> Unit,
+    onRecipesClick: () -> Unit,
+    onFavoritesClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onMealClick: (String, String) -> Unit,
+    onCookClick: (String, String) -> Unit,
+    onShoppingListClick: (String) -> Unit,
+    onMealPlanClick: () -> Unit,
+    onSyncNoticeClick: () -> Unit,
+    onPick: (LocalDate) -> Unit,
+    onPlanTonight: (RecipeSummaryEntity) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val plan = uiState.plan
+    val cookedLately = uiState.recentlyCookedRecipes.filterNot { it.lastMade.isNullOrBlank() }
+    val side = Modifier.padding(horizontal = 20.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("home-content"),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            TonightHero(
+                plan = plan,
+                serverUrl = uiState.serverUrl,
+                isSyncing = uiState.syncStatus.state == SyncStatusState.SYNCING,
+                notice = uiState.syncNotice,
+                isPlanning = isPlanning,
+                onMealClick = onMealClick,
+                onCookClick = onCookClick,
+                onPick = { onPick(plan.today) },
+                onSettingsClick = onSettingsClick,
+                onSyncNoticeClick = onSyncNoticeClick,
+            )
+        }
+        uiState.waitingMessage?.let { message -> item { RefreshWaitingBanner(message) } }
+        if (uiState.refreshState.errorMessage != null) {
+            item {
+                RefreshErrorBanner(
+                    errorMessage = uiState.refreshState.errorMessage,
+                    onRetry = onRefresh,
+                )
+            }
+        }
+        uiState.shopping?.let { hint ->
+            item {
+                ShoppingHintRow(
+                    hint = hint,
+                    onClick = { onShoppingListClick(hint.listId) },
+                    modifier = side,
+                )
+            }
+        }
+        if (uiState.allRecipes.isEmpty() && !uiState.refreshState.isRefreshing) {
+            item {
+                Text(
+                    "Your recipes show up here once they are loaded from Mealie. Pull down to " +
+                        "load them now.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = side,
+                )
+            }
+        }
+        if (plan.dinner == null && cookedLately.isNotEmpty()) {
+            item {
+                CookedLately(
+                    recipes = cookedLately.take(COOKED_LATELY_LIMIT),
+                    serverUrl = uiState.serverUrl,
+                    today = plan.today,
+                    enabled = !isPlanning,
+                    onPlan = onPlanTonight,
+                    modifier = side,
+                )
+            }
+        }
+        item {
+            RestOfTheWeek(
+                plan = plan,
+                enabled = !isPlanning,
+                onMealClick = onMealClick,
+                onPick = onPick,
+                onMealPlanClick = onMealPlanClick,
+                modifier = side,
+            )
+        }
+        if (uiState.recentlyViewedRecipes.isNotEmpty()) {
+            item {
+                RecipeSection(
+                    title = "Recently viewed",
+                    icon = Icons.Filled.History,
+                    iconTestTag = "recently-viewed",
+                    recipes = uiState.recentlyViewedRecipes,
+                    serverUrl = uiState.serverUrl,
+                    onRecipeClick = onRecipeClick,
+                    onSeeAll = onRecipesClick,
+                )
+            }
+        }
+        if (uiState.recentlyAddedRecipes.isNotEmpty()) {
+            item {
+                RecipeSection(
+                    title = "Recently added",
+                    icon = Icons.Filled.NewReleases,
+                    iconTestTag = "recently-added",
+                    recipes = uiState.recentlyAddedRecipes,
+                    serverUrl = uiState.serverUrl,
+                    onRecipeClick = onRecipeClick,
+                    onSeeAll = onRecipesClick,
+                )
+            }
+        }
+        if (plan.dinner != null && cookedLately.isNotEmpty()) {
+            item {
+                RecipeSection(
+                    title = "Cooked lately",
+                    icon = Icons.Filled.RestaurantMenu,
+                    iconTestTag = "cooked-recently",
+                    recipes = cookedLately,
+                    serverUrl = uiState.serverUrl,
+                    onRecipeClick = onRecipeClick,
+                    onSeeAll = onRecipesClick,
+                )
+            }
+        }
+        if (uiState.favoriteRecipes.isNotEmpty()) {
+            item {
+                FavoriteSection(
+                    recipes = uiState.favoriteRecipes,
+                    serverUrl = uiState.serverUrl,
+                    onRecipeClick = onRecipeClick,
+                    onOpenFavorites = onFavoritesClick,
+                )
             }
         }
     }
 }
+
+private const val COOKED_LATELY_LIMIT = 3
 
 @Composable
 private fun RecipeSection(
@@ -192,8 +294,9 @@ private fun RecipeSection(
             title = title,
             icon = icon,
             iconTestTag = iconTestTag,
-            actionLabel = "View all recipes",
+            actionLabel = "All recipes",
             onAction = onSeeAll,
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(8.dp))
         RecipeRow(
@@ -216,8 +319,9 @@ private fun FavoriteSection(
             title = "Favorites",
             icon = Icons.Filled.Favorite,
             iconTestTag = "favorites",
-            actionLabel = "View all favorites",
+            actionLabel = "All favorites",
             onAction = onOpenFavorites,
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(8.dp))
         RecipeRow(
@@ -235,8 +339,10 @@ internal fun HomeSectionHeader(
     iconTestTag: String,
     actionLabel: String,
     onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    actionIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowForward,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -244,7 +350,7 @@ internal fun HomeSectionHeader(
         )
         Spacer(Modifier.width(8.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onAction) { Text(actionLabel) }
+        IconTextButton(text = actionLabel, icon = actionIcon, onClick = onAction)
     }
 }
 
@@ -256,7 +362,7 @@ private fun RecipeRow(
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(end = 8.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         items(recipes, key = { it.id }) { recipe ->
