@@ -2535,3 +2535,10 @@ made to a live server.
 - [x] An event that could not be sent goes out as soon as there is a connection, instead of with the next
       regular sync. Pulling any list and "Send now" in the sync settings send what waits as well
 - [x] Refused events can be removed from the sync settings
+
+## SW-159: Register tagged versions with Sentry
+
+- [x] `sentry-release.yaml` registers each tagged version under the name the app reports (`syncwich@<version>`),
+      through the shared `sentry-release` action. Before, an issue could not be resolved in a version
+      until a report from it had arrived
+- [x] It can be started by hand for a tag that was missed
